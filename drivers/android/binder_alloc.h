@@ -131,6 +131,8 @@ struct binder_buffer *binder_alloc_new_buf(struct binder_alloc *alloc,
 					   size_t extra_buffers_size,
 					   int is_async);
 void binder_alloc_init(struct binder_alloc *alloc);
+int __init binder_buffer_pool_create(void);
+void __init binder_buffer_pool_destroy(void);
 int binder_alloc_shrinker_init(void);
 void binder_alloc_shrinker_exit(void);
 void binder_alloc_vma_close(struct binder_alloc *alloc);
