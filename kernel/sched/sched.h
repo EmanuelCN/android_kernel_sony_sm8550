@@ -2317,52 +2317,9 @@ static inline void __set_task_cpu(struct task_struct *p, unsigned int cpu)
  * Tunables:
  */
 
-#define SCHED_FEAT(name, enabled)	\
-	__SCHED_FEAT_##name ,
-
-enum {
 #include "features.h"
-	__SCHED_FEAT_NR,
-};
 
-#undef SCHED_FEAT
-
-/*
- * To support run-time toggling of sched features, all the translation units
- * (but core.c) reference the sysctl_sched_features defined in core.c.
- */
-extern __read_mostly unsigned int sysctl_sched_features;
-
-#ifdef CONFIG_JUMP_LABEL
-
-union sched_feat_key {
-	struct static_key_true	key_true;
-	struct static_key_false	key_false;
-};
-
-#define sched_feat_branch_true(key)	static_branch_likely(&(key)->key_true)
-#define sched_feat_branch_false(key)	static_branch_unlikely(&(key)->key_false)
-
-#define SCHED_FEAT(name, enabled)			\
-static __always_inline bool				\
-static_branch_##name(union sched_feat_key *key) 	\
-{							\
-	return sched_feat_branch_##enabled(key);	\
-}
-
-#include "features.h"
-#undef SCHED_FEAT
-
-extern union sched_feat_key sched_feat_keys[__SCHED_FEAT_NR];
-extern const char * const sched_feat_names[__SCHED_FEAT_NR];
-
-#define sched_feat(x) (static_branch_##x(&sched_feat_keys[__SCHED_FEAT_##x]))
-
-#else /* !CONFIG_JUMP_LABEL: */
-
-#define sched_feat(x) (sysctl_sched_features & (1UL << __SCHED_FEAT_##x))
-
-#endif /* !CONFIG_JUMP_LABEL */
+#define sched_feat(x) SCHED_FEAT_##x
 
 extern struct static_key_false sched_numa_balancing;
 extern struct static_key_false sched_schedstats;
