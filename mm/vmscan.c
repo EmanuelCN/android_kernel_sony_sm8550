@@ -189,6 +189,7 @@ struct scan_control {
 	/* for recording the reclaimed slab by now */
 	struct reclaim_state reclaim_state;
 	ANDROID_VENDOR_DATA(1);
+	struct kthread_worker *kshrinkd;
 };
 
 #ifdef ARCH_HAS_PREFETCHW
@@ -344,6 +345,67 @@ static void flush_reclaim_state(struct scan_control *sc)
 		sc->nr_reclaimed += current->reclaim_state->reclaimed;
 		current->reclaim_state->reclaimed = 0;
 	}
+}
+
+struct slab_reclaim_work {
+	struct kthread_work work;
+	struct mem_cgroup *memcg;
+	gfp_t gfp_mask;
+	int nid;
+	int priority;
+	unsigned long reclaimed;
+};
+
+static void kshrinkd_reclaim(struct kthread_work *work)
+{
+	struct slab_reclaim_work *slab = container_of(work, struct slab_reclaim_work,
+						    work);
+	struct reclaim_state rs = {};
+	unsigned long pflags;
+
+	current->flags |= PF_MEMALLOC | PF_KSWAPD;
+	set_task_reclaim_state(current, &rs);
+	psi_memstall_enter(&pflags);
+	__fs_reclaim_acquire(_THIS_IP_);
+	shrink_slab(slab->gfp_mask, slab->nid, slab->memcg, slab->priority);
+	__fs_reclaim_release(_THIS_IP_);
+	psi_memstall_leave(&pflags);
+	set_task_reclaim_state(current, NULL);
+	current->flags &= ~(PF_MEMALLOC | PF_KSWAPD);
+	slab->reclaimed = rs.reclaimed;
+}
+
+/*
+ * Only kswapd submits work. The reclaim iterator holds the selected memcg
+ * until finish_slab_reclaim() joins the worker and collects reclaimed pages.
+ * Direct reclaim runs the shrinkers in the allocating task's context.
+ */
+static void start_slab_reclaim(struct slab_reclaim_work *slab,
+			       struct scan_control *sc, int nid,
+			       struct mem_cgroup *memcg)
+{
+	if (!sc->kshrinkd)
+		return;
+
+	kthread_init_work(&slab->work, kshrinkd_reclaim);
+	slab->memcg = memcg;
+	slab->gfp_mask = sc->gfp_mask;
+	slab->nid = nid;
+	slab->priority = sc->priority;
+	kthread_queue_work(sc->kshrinkd, &slab->work);
+}
+
+static void finish_slab_reclaim(struct slab_reclaim_work *slab,
+				struct scan_control *sc, int nid,
+				struct mem_cgroup *memcg)
+{
+	if (!sc->kshrinkd) {
+		shrink_slab(sc->gfp_mask, nid, memcg, sc->priority);
+		return;
+	}
+
+	kthread_flush_work(&slab->work);
+	sc->reclaim_state.reclaimed += slab->reclaimed;
 }
 
 static bool can_demote(int nid, struct scan_control *sc,
@@ -5427,6 +5489,7 @@ check_abort:
 
 static int shrink_one(struct lruvec *lruvec, struct scan_control *sc)
 {
+	struct slab_reclaim_work slab;
 	bool need_rotate;
 	unsigned long scanned = sc->nr_scanned;
 	unsigned long reclaimed = sc->nr_reclaimed;
@@ -5451,9 +5514,9 @@ static int shrink_one(struct lruvec *lruvec, struct scan_control *sc)
 		memcg_memory_event(memcg, MEMCG_LOW);
 	}
 
+	start_slab_reclaim(&slab, sc, pgdat->node_id, memcg);
 	need_rotate = try_to_shrink_lruvec(lruvec, sc);
-
-	shrink_slab(sc->gfp_mask, pgdat->node_id, memcg, sc->priority);
+	finish_slab_reclaim(&slab, sc, pgdat->node_id, memcg);
 
 	if (!sc->proactive)
 		vmpressure(sc->gfp_mask, sc->order, memcg, false,
@@ -6578,6 +6641,7 @@ static void shrink_node_memcgs(pg_data_t *pgdat, struct scan_control *sc)
 
 	memcg = mem_cgroup_iter(target_memcg, NULL, partial);
 	do {
+		struct slab_reclaim_work slab;
 		struct lruvec *lruvec = mem_cgroup_lruvec(memcg, pgdat);
 		unsigned long reclaimed;
 		unsigned long scanned;
@@ -6621,10 +6685,9 @@ static void shrink_node_memcgs(pg_data_t *pgdat, struct scan_control *sc)
 		reclaimed = sc->nr_reclaimed;
 		scanned = sc->nr_scanned;
 
+		start_slab_reclaim(&slab, sc, pgdat->node_id, memcg);
 		shrink_lruvec(lruvec, sc);
-
-		shrink_slab(sc->gfp_mask, pgdat->node_id, memcg,
-			    sc->priority);
+		finish_slab_reclaim(&slab, sc, pgdat->node_id, memcg);
 
 		/* Record the group's reclaim efficiency */
 		if (!sc->proactive)
@@ -7579,7 +7642,8 @@ clear_reclaim_active(pg_data_t *pgdat, int highest_zoneidx)
  * or lower is eligible for reclaim until at least one usable zone is
  * balanced.
  */
-static int balance_pgdat(pg_data_t *pgdat, int order, int highest_zoneidx)
+static int balance_pgdat(pg_data_t *pgdat, int order, int highest_zoneidx,
+			 struct kthread_worker *kshrinkd)
 {
 	int i;
 	unsigned long nr_soft_reclaimed;
@@ -7591,6 +7655,7 @@ static int balance_pgdat(pg_data_t *pgdat, int order, int highest_zoneidx)
 	struct zone *zone;
 	struct scan_control sc = {
 		.gfp_mask = GFP_KERNEL,
+		.kshrinkd = kshrinkd,
 		.order = order,
 		.may_unmap = 1,
 	};
@@ -7927,6 +7992,15 @@ static int kswapd(void *p)
 	unsigned int highest_zoneidx = MAX_NR_ZONES - 1;
 	pg_data_t *pgdat = (pg_data_t *)p;
 	struct task_struct *tsk = current;
+	struct kthread_worker *kshrinkd;
+
+	/* The worker is drained before kswapd can freeze or stop. */
+	kshrinkd = kthread_create_worker_on_node(0, pgdat->node_id, "kshrinkd%d",
+						pgdat->node_id);
+	if (IS_ERR(kshrinkd))
+		kshrinkd = NULL;
+	else
+		wake_up_process(kshrinkd->task);
 
 	/*
 	 * Tell the memory management that we're a "memory allocator",
@@ -7986,8 +8060,8 @@ kswapd_try_sleep:
 						alloc_order);
 		trace_android_rvh_vmscan_kswapd_wake(pgdat->node_id, highest_zoneidx,
 						alloc_order);
-		reclaim_order = balance_pgdat(pgdat, alloc_order,
-						highest_zoneidx);
+		reclaim_order = balance_pgdat(pgdat, alloc_order, highest_zoneidx,
+					      kshrinkd);
 		trace_android_rvh_vmscan_kswapd_done(pgdat->node_id, highest_zoneidx,
 						alloc_order, reclaim_order);
 		trace_android_vh_vmscan_kswapd_done(pgdat->node_id, highest_zoneidx,
@@ -7997,6 +8071,8 @@ kswapd_try_sleep:
 	}
 
 	tsk->flags &= ~(PF_MEMALLOC | PF_KSWAPD);
+	if (kshrinkd)
+		kthread_destroy_worker(kshrinkd);
 
 	return 0;
 }
