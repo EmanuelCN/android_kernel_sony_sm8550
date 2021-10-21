@@ -2387,8 +2387,8 @@ __rmqueue(struct zone *zone, unsigned int order, int migratetype,
 }
 
 /*
- * Obtain a specified number of elements from the buddy allocator, all under
- * a single hold of the lock, for efficiency.  Add them to the supplied list.
+ * Obtain a specified number of elements from the buddy allocator and add
+ * them to the supplied list. Drop the zone lock if there is contention.
  * Returns the number of new pages which were placed at *list.
  */
 static int rmqueue_bulk(struct zone *zone, unsigned int order,
@@ -2427,6 +2427,12 @@ static int rmqueue_bulk(struct zone *zone, unsigned int order,
 		 * pages are ordered properly.
 		 */
 		list_add_tail(&page->pcp_list, list);
+
+		if (i + 1 < count && spin_needbreak(&zone->lock)) {
+			spin_unlock_irqrestore(&zone->lock, flags);
+			spin_lock_irqsave(&zone->lock, flags);
+			rmqm = RMQUEUE_NORMAL;
+		}
 	}
 	spin_unlock_irqrestore(&zone->lock, flags);
 
