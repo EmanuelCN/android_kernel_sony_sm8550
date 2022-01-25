@@ -49,6 +49,14 @@ config ANDROID_BINDER_ALLOC_KUNIT_TEST
 	  test-specific freelist, which allows this KUnit module to be loaded
 	  for testing without interfering with a running system.
 
+config ANDROID_BINDER_LOGS
+	bool "Android Binder logging"
+	depends on ANDROID_BINDERFS
+	help
+	  Enable Binder debug messages, transaction logs and statistics,
+	  including the binder_logs directory in binderfs and the Binder
+	  debugfs entries.
+
 config ANDROID_DEBUG_SYMBOLS
 	bool "Android Debug Symbols"
 	help

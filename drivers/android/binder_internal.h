@@ -105,6 +105,7 @@ static inline int __init init_binderfs(void)
 }
 #endif
 
+#ifdef CONFIG_ANDROID_BINDER_LOGS
 struct binder_debugfs_entry {
 	const char *name;
 	umode_t mode;
@@ -119,6 +120,7 @@ extern const struct binder_debugfs_entry binder_debugfs_entries[];
 	     (entry)->name;			\
 	     (entry)++)
 
+#endif
 enum binder_stat_types {
 	BINDER_STAT_PROC,
 	BINDER_STAT_THREAD,
