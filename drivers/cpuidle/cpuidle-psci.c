@@ -60,8 +60,10 @@ static __cpuidle int __psci_enter_domain_idle_state(struct cpuidle_device *dev,
 	int ret;
 
 	ret = cpu_pm_enter();
-	if (ret)
+	if (ret) {
+		cpuidle_clear_idle_cpu(dev->cpu);
 		return -1;
+	}
 
 	/* Do runtime PM to manage a hierarchical CPU toplogy. */
 	trace_android_vh_cpuidle_psci_enter(dev, s2idle);
@@ -76,6 +78,7 @@ static __cpuidle int __psci_enter_domain_idle_state(struct cpuidle_device *dev,
 		state = states[idx];
 
 	ret = psci_cpu_suspend_enter(state) ? -1 : idx;
+	cpuidle_clear_idle_cpu(dev->cpu);
 
 	if (s2idle)
 		dev_pm_genpd_resume(pd_dev);
@@ -192,7 +195,12 @@ static __cpuidle int psci_enter_idle_state(struct cpuidle_device *dev,
 {
 	u32 *state = __this_cpu_read(psci_cpuidle_data.psci_states);
 
-	return CPU_PM_CPU_IDLE_ENTER_PARAM_RCU(psci_cpu_suspend_enter, idx, state[idx]);
+	int ret;
+
+	ret = CPU_PM_CPU_IDLE_ENTER_PARAM_RCU(psci_cpu_suspend_enter, idx,
+					     state[idx]);
+	cpuidle_clear_idle_cpu(dev->cpu);
+	return ret;
 }
 
 static const struct of_device_id psci_idle_state_match[] = {
