@@ -106,7 +106,7 @@ ssize_t fuse_passthrough_read_iter(struct kiocb *iocb_fuse,
 		aio_req->iocb_fuse = iocb_fuse;
 		kiocb_clone(&aio_req->iocb, iocb_fuse, passthrough_filp);
 		aio_req->iocb.ki_complete = fuse_aio_rw_complete;
-		ret = call_read_iter(passthrough_filp, &aio_req->iocb, iter);
+		ret = passthrough_filp->f_op->read_iter(&aio_req->iocb, iter);
 		if (ret != -EIOCBQUEUED)
 			fuse_aio_cleanup_handler(aio_req);
 	}
@@ -157,7 +157,7 @@ ssize_t fuse_passthrough_write_iter(struct kiocb *iocb_fuse,
 		aio_req->iocb_fuse = iocb_fuse;
 		kiocb_clone(&aio_req->iocb, iocb_fuse, passthrough_filp);
 		aio_req->iocb.ki_complete = fuse_aio_rw_complete;
-		ret = call_write_iter(passthrough_filp, &aio_req->iocb, iter);
+		ret = passthrough_filp->f_op->write_iter(&aio_req->iocb, iter);
 		if (ret != -EIOCBQUEUED)
 			fuse_aio_cleanup_handler(aio_req);
 	}
