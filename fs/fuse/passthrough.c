@@ -223,7 +223,7 @@ ssize_t fuse_passthrough_mmap(struct file *file, struct vm_area_struct *vma)
 	struct fuse_file *ff = file->private_data;
 	struct file *passthrough_filp = ff->passthrough.filp;
 
-	if (!passthrough_filp->f_op->mmap)
+	if (!can_mmap_file(passthrough_filp))
 		return -ENODEV;
 
 	if (WARN_ON(file != vma->vm_file))
@@ -232,7 +232,7 @@ ssize_t fuse_passthrough_mmap(struct file *file, struct vm_area_struct *vma)
 	vma->vm_file = get_file(passthrough_filp);
 
 	old_cred = override_creds(ff->passthrough.cred);
-	ret = call_mmap(vma->vm_file, vma);
+	ret = vfs_mmap(vma->vm_file, vma);
 	revert_creds(old_cred);
 
 	if (ret)

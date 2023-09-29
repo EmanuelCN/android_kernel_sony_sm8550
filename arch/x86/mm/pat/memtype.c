@@ -972,7 +972,7 @@ static int get_pat_info(struct vm_area_struct *vma, resource_size_t *paddr,
 			*pgprot = __pgprot(prot);
 		return 0;
 	}
-	if (is_cow_mapping(vma->vm_flags)) {
+	if (vma_is_cow_mapping(vma)) {
 		if (pgprot)
 			return -EINVAL;
 		*paddr = (resource_size_t)vma->vm_pgoff << PAGE_SHIFT;

@@ -134,7 +134,7 @@ static int memfd_wait_for_pins(struct address_space *mapping)
 	return error;
 }
 
-unsigned int *memfd_file_seals_ptr(struct file *file)
+static unsigned int *memfd_file_seals_ptr(struct file *file)
 {
 	if (shmem_file(file))
 		return &SHMEM_I(file_inode(file))->seals;
@@ -289,6 +289,45 @@ static int check_sysctl_memfd_noexec(unsigned int *flags)
 	}
 #endif
 	return 0;
+}
+
+static inline bool is_write_sealed(unsigned int seals)
+{
+	return seals & (F_SEAL_WRITE | F_SEAL_FUTURE_WRITE);
+}
+
+static int check_write_seal(vma_flags_t *vma_flags_ptr)
+{
+	/* If a private mapping then writability is irrelevant. */
+	if (!vma_flags_test(vma_flags_ptr, VMA_SHARED_BIT))
+		return 0;
+
+	/*
+	 * New PROT_WRITE and MAP_SHARED mmaps are not allowed when
+	 * write seals are active.
+	 */
+	if (vma_flags_test(vma_flags_ptr, VMA_WRITE_BIT))
+		return -EPERM;
+
+	/*
+	 * This is a read-only mapping, disallow mprotect() from making a
+	 * write-sealed mapping writable in future.
+	 */
+	vma_flags_clear(vma_flags_ptr, VMA_MAYWRITE_BIT);
+
+	return 0;
+}
+
+int memfd_check_seals_mmap(struct file *file, vma_flags_t *vma_flags_ptr)
+{
+	int err = 0;
+	unsigned int *seals_ptr = memfd_file_seals_ptr(file);
+	unsigned int seals = seals_ptr ? *seals_ptr : 0;
+
+	if (is_write_sealed(seals))
+		err = check_write_seal(vma_flags_ptr);
+
+	return err;
 }
 
 SYSCALL_DEFINE2(memfd_create,

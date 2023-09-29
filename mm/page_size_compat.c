@@ -259,7 +259,7 @@ void ___filemap_fixup(unsigned long addr, unsigned long prot, unsigned long file
 	 */
 	anon_addr = do_mmap(NULL, anon_addr, anon_len, prot,
 					MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED|__MAP_NO_COMPAT,
-					0, 0, &populate, NULL);
+					EMPTY_VMA_FLAGS, 0, &populate, NULL);
 }
 
 /*
