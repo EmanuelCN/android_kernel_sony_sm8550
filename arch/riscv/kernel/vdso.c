@@ -115,10 +115,10 @@ int vdso_join_timens(struct task_struct *task, struct time_namespace *ns)
 
 	for_each_vma(vmi, vma) {
 		if (vma_is_special_mapping(vma, vdso_info.dm))
-			zap_vma_pages(vma);
+			zap_vma(vma);
 #ifdef CONFIG_COMPAT
 		if (vma_is_special_mapping(vma, compat_vdso_info.dm))
-			zap_vma_pages(vma);
+			zap_vma(vma);
 #endif
 	}
 

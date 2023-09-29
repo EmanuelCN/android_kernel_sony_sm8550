@@ -298,7 +298,7 @@ again:
 	 * userspace is playing dirty tricky with mapping huge pages later
 	 * on this will result in a segmentation fault.
 	 */
-	if (is_vm_hugetlb_page(vma))
+	if (vma_is_hugetlb(vma))
 		goto out;
 
 	rc = -ENXIO;
@@ -410,7 +410,7 @@ int gmap_destroy_page(struct gmap *gmap, unsigned long gaddr)
 	/*
 	 * Huge pages should not be able to become secure
 	 */
-	if (is_vm_hugetlb_page(vma))
+	if (vma_is_hugetlb(vma))
 		goto out;
 
 	rc = 0;

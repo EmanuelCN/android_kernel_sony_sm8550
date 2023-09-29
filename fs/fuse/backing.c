@@ -1044,14 +1044,14 @@ ssize_t fuse_backing_mmap(struct file *file, struct vm_area_struct *vma)
 	struct inode *backing_inode = file_inode(backing_file);
 	struct timespec64 fuse_inode_ctime, backing_inode_ctime;
 
-	if (!backing_file->f_op->mmap)
+	if (!can_mmap_file(backing_file))
 		return -ENODEV;
 
 	if (WARN_ON(file != vma->vm_file))
 		return -EIO;
 
 	vma_set_file(vma, backing_file);
-	ret = call_mmap(vma->vm_file, vma);
+	ret = vfs_mmap(vma->vm_file, vma);
 	if (ret)
 		return ret;
 
