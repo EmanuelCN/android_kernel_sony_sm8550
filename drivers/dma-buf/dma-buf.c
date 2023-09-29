@@ -127,7 +127,7 @@ struct dma_buf *dma_buf_iter_begin(void)
 	 */
 	mutex_lock(&dmabuf_list_mutex);
 	list_for_each_entry(dmabuf, &dmabuf_list, list_node) {
-		if (get_file_rcu(dmabuf->file)) {
+		if (atomic_long_inc_not_zero(&dmabuf->file->f_count)) {
 			ret = dmabuf;
 			break;
 		}
@@ -161,7 +161,7 @@ struct dma_buf *dma_buf_iter_next(struct dma_buf *dmabuf)
 	mutex_lock(&dmabuf_list_mutex);
 	dma_buf_put(dmabuf);
 	list_for_each_entry_continue(dmabuf, &dmabuf_list, list_node) {
-		if (get_file_rcu(dmabuf->file)) {
+		if (atomic_long_inc_not_zero(&dmabuf->file->f_count)) {
 			ret = dmabuf;
 			break;
 		}
@@ -545,7 +545,7 @@ static struct task_dma_buf_info *compute_dmabuf_info(struct task_struct *task)
 	 */
 	rcu_read_lock();
 	if (task->files)
-		count_fd = COUNT_DMABUF_FDS(task->files, files_lookup_fd_rcu);
+		count_fd = COUNT_DMABUF_FDS(task->files, files_lookup_fd_raw);
 
 	if (task->mm) {
 		struct vm_area_struct *vma;
@@ -572,7 +572,7 @@ static struct task_dma_buf_info *compute_dmabuf_info(struct task_struct *task)
 		if (count_fd) {
 			max_fds = files_fdtable(task->files)->max_fds;
 			for (unsigned int n = 0; count_fd && n < max_fds; ++n) {
-				struct file *file = files_lookup_fd_rcu(task->files, n);
+				struct file *file = files_lookup_fd_raw(task->files, n);
 
 				if (file && is_dma_buf_file(file)) {
 					__dma_buf_account_task(file->private_data, dmabuf_info,
@@ -742,7 +742,7 @@ int dma_buf_begin_new_exec(struct files_struct *old_files)
 
 		/* Attempt to count dmabuf FDs locklessly before allocating */
 		rcu_read_lock();
-		num_dmabuf_fds = COUNT_DMABUF_FDS(current->files, files_lookup_fd_rcu);
+		num_dmabuf_fds = COUNT_DMABUF_FDS(current->files, files_lookup_fd_raw);
 		rcu_read_unlock();
 retry:
 		if (!task_dmabuf_records_preload(num_dmabuf_fds))
