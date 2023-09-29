@@ -72,7 +72,7 @@ EXPORT_TRACEPOINT_SYMBOL_GPL(vm_unmapped_area);
 
 #ifdef CONFIG_HAVE_ARCH_MMAP_RND_BITS
 int mmap_rnd_bits_min __read_mostly = CONFIG_ARCH_MMAP_RND_BITS_MIN;
-int mmap_rnd_bits_max __read_mostly = CONFIG_ARCH_MMAP_RND_BITS_MAX;
+int mmap_rnd_bits_max __ro_after_init = CONFIG_ARCH_MMAP_RND_BITS_MAX;
 int mmap_rnd_bits __read_mostly = CONFIG_ARCH_MMAP_RND_BITS;
 #endif
 #ifdef CONFIG_HAVE_ARCH_MMAP_RND_COMPAT_BITS
