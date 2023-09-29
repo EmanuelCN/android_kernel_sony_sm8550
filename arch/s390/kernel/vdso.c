@@ -61,7 +61,7 @@ int vdso_join_timens(struct task_struct *task, struct time_namespace *ns)
 	for_each_vma(vmi, vma) {
 		if (!vma_is_special_mapping(vma, &vvar_mapping))
 			continue;
-		zap_vma_pages(vma);
+		zap_vma(vma);
 		break;
 	}
 	mmap_read_unlock(mm);
