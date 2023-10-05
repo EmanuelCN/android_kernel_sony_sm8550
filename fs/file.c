@@ -597,6 +597,9 @@ void fd_install(unsigned int fd, struct file *file)
 	struct files_struct *files = current->files;
 	struct fdtable *fdt;
 
+	if (WARN_ON_ONCE(unlikely(file->f_mode & FMODE_BACKING)))
+		return;
+
 	if (is_dma_buf_file(file)) {
 		int err = dma_buf_account_task(file->private_data, files->dmabuf_info);
 
