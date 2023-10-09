@@ -2591,7 +2591,7 @@ struct file *dentry_create(const struct path *path, int flags, umode_t mode,
 struct file *backing_file_open(const struct file *user_file, int flags,
 			       const struct path *real_path,
 			       const struct cred *cred);
-struct path *backing_file_real_path(struct file *f);
+struct path *backing_file_user_path(const struct file *f);
 
 #ifdef CONFIG_SECURITY
 void *backing_file_security(const struct file *f);
@@ -2607,22 +2607,6 @@ static inline void backing_file_set_security(struct file *f, void *security)
 #endif /* CONFIG_SECURITY */
 
 /*
- * file_real_path - get the path corresponding to f_inode
- *
- * When opening a backing file for a stackable filesystem (e.g.,
- * overlayfs) f_path may be on the stackable filesystem and f_inode on
- * the underlying filesystem.  When the path associated with f_inode is
- * needed, this helper should be used instead of accessing f_path
- * directly.
-*/
-static inline const struct path *file_real_path(struct file *f)
-{
-	if (unlikely(f->f_mode & FMODE_BACKING))
-		return backing_file_real_path(f);
-	return &f->f_path;
-}
-
-/*
  * file_user_path - get the path to display for memory mapped file
  *
  * When mmapping a file on a stackable filesystem (e.g., overlayfs), the file
@@ -2633,6 +2617,8 @@ static inline const struct path *file_real_path(struct file *f)
  */
 static inline const struct path *file_user_path(struct file *f)
 {
+	if (unlikely(f->f_mode & FMODE_BACKING))
+		return backing_file_user_path(f);
 	return &f->f_path;
 }
 

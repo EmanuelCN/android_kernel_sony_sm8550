@@ -105,8 +105,7 @@ static inline int fsnotify_file(struct file *file, __u32 mask)
 	if (file->f_mode & (FMODE_NONOTIFY | FMODE_PATH))
 		return 0;
 
-	/* Overlayfs internal files have fake f_path */
-	path = file_real_path(file);
+	path = &file->f_path;
 
 	/*
 	 * Open calls notify early on, so lower file system must be notified

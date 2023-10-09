@@ -1738,7 +1738,7 @@ static int __file_has_perm(const struct cred *cred, const struct file *file,
 			return -EIO;
 
 		bfsec = selinux_backing_file(file);
-		path = &file->f_path;
+		path = backing_file_user_path(file);
 		tsid_fd = bfsec->uf_sid;
 		inode = d_inode(path->dentry);
 
@@ -3802,7 +3802,7 @@ static int __file_map_prot_check(const struct cred *cred,
 
 	if (file) {
 		if (bf_user_file)
-			inode = d_inode(file->f_path.dentry);
+			inode = d_inode(backing_file_user_path(file)->dentry);
 		else
 			inode = file_inode(file);
 	}

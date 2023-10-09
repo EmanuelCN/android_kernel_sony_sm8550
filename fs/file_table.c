@@ -44,10 +44,10 @@ static struct kmem_cache *filp_cachep __read_mostly;
 
 static struct percpu_counter nr_files __cacheline_aligned_in_smp;
 
-/* Container for backing file with optional real path */
+/* Container for backing file with optional user path */
 struct backing_file {
 	struct file file;
-	struct path real_path;
+	struct path user_path;
 #ifdef CONFIG_SECURITY
 	void *security;
 #endif
@@ -55,11 +55,11 @@ struct backing_file {
 
 #define backing_file(f) container_of(f, struct backing_file, file)
 
-struct path *backing_file_real_path(struct file *f)
+struct path *backing_file_user_path(const struct file *f)
 {
-	return &backing_file(f)->real_path;
+	return &backing_file(f)->user_path;
 }
-EXPORT_SYMBOL_GPL(backing_file_real_path);
+EXPORT_SYMBOL_GPL(backing_file_user_path);
 
 #ifdef CONFIG_SECURITY
 void *backing_file_security(const struct file *f)
@@ -76,7 +76,7 @@ void backing_file_set_security(struct file *f, void *security)
 static inline void backing_file_free(struct backing_file *ff)
 {
 	security_backing_file_free(&ff->file);
-	path_put(&ff->real_path);
+	path_put(&ff->user_path);
 }
 
 static inline void file_free(struct file *f)
@@ -283,7 +283,7 @@ struct file *alloc_empty_file_noaccount(int flags, const struct cred *cred)
 static int init_backing_file(struct backing_file *ff,
 			     const struct file *user_file)
 {
-	memset(&ff->real_path, 0, sizeof(ff->real_path));
+	memset(&ff->user_path, 0, sizeof(ff->user_path));
 	backing_file_set_security(&ff->file, NULL);
 	return security_backing_file_alloc(&ff->file, user_file);
 }
