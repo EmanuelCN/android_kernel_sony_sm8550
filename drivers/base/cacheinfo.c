@@ -1003,6 +1003,7 @@ static int cacheinfo_cpu_online(unsigned int cpu)
 	if (rc)
 		goto err;
 	update_per_cpu_data_slice_size(true, cpu);
+	setup_pcp_cacheinfo();
 	if (cpu_map_shared_cache(true, cpu, &cpu_map))
 		sched_update_llc_bytes(cpu_map);
 	return 0;
@@ -1022,6 +1023,7 @@ static int cacheinfo_cpu_pre_down(unsigned int cpu)
 
 	free_cache_attributes(cpu);
 	update_per_cpu_data_slice_size(false, cpu);
+	setup_pcp_cacheinfo();
 	if (nr_shared > 1)
 		sched_update_llc_bytes(cpu_map);
 
