@@ -2668,6 +2668,11 @@ static inline int folio_last_cpupid(struct folio *folio)
 	return page_cpupid_last(&folio->page);
 }
 
+static inline int folio_xchg_access_time(struct folio *folio, int time)
+{
+	return xchg_page_access_time(&folio->page, time);
+}
+
 #if defined(CONFIG_KASAN_SW_TAGS) || defined(CONFIG_KASAN_HW_TAGS)
 
 /*
