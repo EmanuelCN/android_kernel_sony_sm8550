@@ -1194,7 +1194,6 @@ struct rq {
 	 * and updated together, and should go on their own cache line.
 	 */
 	u64			clock_task ____cacheline_aligned;
-	u64			clock_task_mult;
 	u64			clock_pelt;
 	u64			clock;
 	unsigned long		lost_idle_time;
