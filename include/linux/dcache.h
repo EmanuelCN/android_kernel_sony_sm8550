@@ -116,7 +116,7 @@ struct dentry {
 
 	ANDROID_KABI_RESERVE(1);
 	ANDROID_KABI_RESERVE(2);
-} __randomize_layout;
+};
 
 /*
  * dentry->d_lock spinlock nesting subclasses:
