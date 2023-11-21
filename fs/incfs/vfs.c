@@ -1435,6 +1435,10 @@ static int dir_rename(struct inode *old_dir, struct dentry *old_dentry,
 	}
 
 	trap = lock_rename(backing_old_dir_dentry, backing_new_dir_dentry);
+	if (IS_ERR(trap)) {
+		error = PTR_ERR(trap);
+		goto out;
+	}
 
 	if (trap == backing_old_dentry) {
 		error = -EINVAL;

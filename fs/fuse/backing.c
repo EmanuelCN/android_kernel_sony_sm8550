@@ -1643,6 +1643,10 @@ static int fuse_rename_backing_common(
 	target_inode = d_inode(newent);
 
 	trap = lock_rename(old_backing_dir_dentry, new_backing_dir_dentry);
+	if (IS_ERR(trap)) {
+		err = PTR_ERR(trap);
+		goto put_parents;
+	}
 	if (trap == old_backing_dentry) {
 		err = -EINVAL;
 		goto put_parents;
