@@ -770,12 +770,8 @@ static void fuse_bpf_aio_cleanup_handler(struct fuse_bpf_aio_req *aio_req)
 	struct kiocb *iocb = &aio_req->iocb;
 	struct kiocb *iocb_orig = aio_req->iocb_orig;
 
-	if (iocb->ki_flags & IOCB_WRITE) {
-		__sb_writers_acquired(file_inode(iocb->ki_filp)->i_sb,
-				      SB_FREEZE_WRITE);
-		file_end_write(iocb->ki_filp);
+	if (iocb->ki_flags & IOCB_WRITE)
 		fuse_copyattr(iocb_orig->ki_filp, iocb->ki_filp);
-	}
 	iocb_orig->ki_pos = iocb->ki_pos;
 	fuse_bpf_aio_put(aio_req);
 }
@@ -785,6 +781,9 @@ static void fuse_bpf_aio_rw_complete(struct kiocb *iocb, long res)
 	struct fuse_bpf_aio_req *aio_req =
 		container_of(iocb, struct fuse_bpf_aio_req, iocb);
 	struct kiocb *iocb_orig = aio_req->iocb_orig;
+
+	if (iocb->ki_flags & IOCB_WRITE)
+		kiocb_end_write(iocb);
 
 	fuse_bpf_aio_cleanup_handler(aio_req);
 	iocb_orig->ki_complete(iocb_orig, res);
@@ -950,8 +949,6 @@ int fuse_file_write_iter_backing(struct fuse_bpf_args *fa,
 		if (!aio_req)
 			goto out;
 
-		file_start_write(ff->backing_file);
-		__sb_writers_release(file_inode(ff->backing_file)->i_sb, SB_FREEZE_WRITE);
 		aio_req->iocb_orig = iocb;
 		kiocb_clone(&aio_req->iocb, iocb, ff->backing_file);
 		aio_req->iocb.ki_complete = fuse_bpf_aio_rw_complete;
