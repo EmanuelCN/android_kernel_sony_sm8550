@@ -936,10 +936,8 @@ int fuse_file_write_iter_backing(struct fuse_bpf_args *fa,
 	fuse_copyattr(file, ff->backing_file);
 
 	if (is_sync_kiocb(iocb)) {
-		file_start_write(ff->backing_file);
 		ret = vfs_iter_write(ff->backing_file, from, &iocb->ki_pos,
 					   iocb_to_rw_flags(iocb->ki_flags, FUSE_BPF_IOCB_MASK));
-		file_end_write(ff->backing_file);
 
 		/* Must reflect change in size of backing file to upper file */
 		if (ret > 0)
