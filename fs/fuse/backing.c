@@ -488,8 +488,8 @@ int fuse_copy_file_range_backing(struct fuse_bpf_args *fa, struct file *file_in,
 		return vfs_copy_file_range(backing_file_in, fci->off_in, backing_file_out,
 					   fci->off_out, fci->len, fci->flags);
 	else
-		return generic_copy_file_range(file_in, pos_in, file_out, pos_out, len,
-					       flags);
+		return splice_copy_file_range(file_in, pos_in, file_out, pos_out,
+					      len);
 }
 
 void *fuse_copy_file_range_finalize(struct fuse_bpf_args *fa, struct file *file_in, loff_t pos_in,
