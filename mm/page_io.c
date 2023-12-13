@@ -211,7 +211,7 @@ int swap_writeout(struct folio *folio, struct swap_iocb **swap_plug)
 		folio_end_writeback(folio);
 		return 0;
 	}
-	__swap_writepage(&folio->page, &wbc);
+	__swap_writepage(folio, &wbc);
 	return 0;
 }
 
@@ -380,13 +380,13 @@ static void swap_writepage_bdev_async(struct page *page,
 	submit_bio(bio);
 }
 
-void __swap_writepage(struct page *page, struct writeback_control *wbc)
+void __swap_writepage(struct folio *folio, struct writeback_control *wbc)
 {
-	struct swap_info_struct *sis = page_swap_info(page);
+	struct swap_info_struct *sis = swp_swap_info(folio->swap);
 	unsigned long sis_flags = 0;
 	unsigned long swap_writepage_start;
 
-	VM_BUG_ON_PAGE(!PageSwapCache(page), page);
+	VM_BUG_ON_FOLIO(!folio_test_swapcache(folio), folio);
 	trace_android_vh_swap_writepage_start(&swap_writepage_start);
 	/*
 	 * ->flags can be updated non-atomicially (scan_swap_map_slots),
@@ -394,15 +394,15 @@ void __swap_writepage(struct page *page, struct writeback_control *wbc)
 	 * is safe.
 	 */
 	sis_flags = data_race(sis->flags);
-	trace_android_vh_swap_writepage(&sis_flags, page);
+	trace_android_vh_swap_writepage(&sis_flags, &folio->page);
 	if (sis_flags & SWP_FS_OPS)
-		swap_writepage_fs(page, wbc);
+		swap_writepage_fs(&folio->page, wbc);
 	else if (sis_flags & __SWP_WRITE_SYNCHRONOUS_IO)
-		swap_writepage_bdev_sync(page, wbc, sis);
+		swap_writepage_bdev_sync(&folio->page, wbc, sis);
 	else
-		swap_writepage_bdev_async(page, wbc, sis);
+		swap_writepage_bdev_async(&folio->page, wbc, sis);
 
-	trace_android_vh_swap_writepage_end(page, wbc,
+	trace_android_vh_swap_writepage_end(&folio->page, wbc,
 		swap_writepage_start);
 }
 
