@@ -8421,10 +8421,8 @@ static void check_preempt_wakeup_fair(struct rq *rq, struct task_struct *p, int 
 	struct task_struct *curr = rq->curr;
 	struct sched_entity *se = &curr->se, *pse = &p->se;
 	struct cfs_rq *cfs_rq = task_cfs_rq(curr);
-	int next_buddy_marked = 0;
 	int cse_is_idle, pse_is_idle;
 	bool ignore = false;
-	bool preempt = false;
 
 	if (unlikely(se == pse))
 		return;
@@ -8443,7 +8441,6 @@ static void check_preempt_wakeup_fair(struct rq *rq, struct task_struct *p, int 
 
 	if (sched_feat(NEXT_BUDDY) && !(wake_flags & WF_FORK)) {
 		set_next_buddy(pse);
-		next_buddy_marked = 1;
 	}
 
 	/*
@@ -8485,13 +8482,6 @@ static void check_preempt_wakeup_fair(struct rq *rq, struct task_struct *p, int 
 
 	cfs_rq = cfs_rq_of(se);
 	update_curr(cfs_rq);
-
-	trace_android_rvh_check_preempt_wakeup(rq, p, &preempt, &ignore,
-				wake_flags, se, pse, next_buddy_marked);
-	if (preempt)
-		goto preempt;
-	if (ignore)
-		return;
 
 	/*
 	 * XXX pick_eevdf(cfs_rq) != se ?
