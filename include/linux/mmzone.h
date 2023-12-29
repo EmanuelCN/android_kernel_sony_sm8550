@@ -244,11 +244,11 @@ enum node_stat_item {
 	 * This is for statistics/monitoring purposes.
 	 */
 	PGPROMOTE_CANDIDATE_NRL,
+#endif
 	/* PGDEMOTE_*: pages demoted */
 	PGDEMOTE_KSWAPD,
 	PGDEMOTE_DIRECT,
 	PGDEMOTE_KHUGEPAGED,
-#endif
 	NR_VM_NODE_STAT_ITEMS
 };
 
