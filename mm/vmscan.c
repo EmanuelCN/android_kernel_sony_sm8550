@@ -6884,11 +6884,11 @@ unsigned long mem_cgroup_shrink_node(struct mem_cgroup *memcg,
 	return sc.nr_reclaimed;
 }
 
-unsigned long try_to_free_mem_cgroup_pages_with_swappiness(struct mem_cgroup *memcg,
-							   unsigned long nr_pages,
-							   gfp_t gfp_mask,
-							   unsigned int reclaim_options,
-							   int *swappiness)
+unsigned long try_to_free_mem_cgroup_pages(struct mem_cgroup *memcg,
+					   unsigned long nr_pages,
+					   gfp_t gfp_mask,
+					   unsigned int reclaim_options,
+					   int *swappiness)
 {
 	unsigned long nr_reclaimed;
 	unsigned int noreclaim_flag;
@@ -6923,15 +6923,6 @@ unsigned long try_to_free_mem_cgroup_pages_with_swappiness(struct mem_cgroup *me
 	set_task_reclaim_state(current, NULL);
 
 	return nr_reclaimed;
-}
-
-unsigned long try_to_free_mem_cgroup_pages(struct mem_cgroup *memcg,
-					   unsigned long nr_pages,
-					   gfp_t gfp_mask,
-					   unsigned int reclaim_options)
-{
-	return try_to_free_mem_cgroup_pages_with_swappiness(
-		memcg, nr_pages, gfp_mask, reclaim_options, NULL);
 }
 EXPORT_SYMBOL_GPL(try_to_free_mem_cgroup_pages);
 #endif
