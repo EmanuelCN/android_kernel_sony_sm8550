@@ -375,7 +375,8 @@ enum drm_debug_category {
 
 static inline bool drm_debug_enabled_raw(enum drm_debug_category category)
 {
-	return unlikely(__drm_debug & BIT(category));
+	return IS_ENABLED(CONFIG_DRM_DEBUG_PRINT) &&
+	       unlikely(__drm_debug & BIT(category));
 }
 
 #define drm_debug_enabled_instrumented(category)			\
@@ -459,7 +460,10 @@ void __drm_dev_dbg(struct _ddebug *desc, const struct device *dev,
 
 #if !defined(CONFIG_DRM_USE_DYNAMIC_DEBUG)
 #define drm_dev_dbg(dev, cat, fmt, ...)				\
-	__drm_dev_dbg(NULL, dev, cat, fmt, ##__VA_ARGS__)
+	do {							\
+		if (IS_ENABLED(CONFIG_DRM_DEBUG_PRINT))		\
+			__drm_dev_dbg(NULL, dev, cat, fmt, ##__VA_ARGS__); \
+	} while (0)
 #else
 #define drm_dev_dbg(dev, cat, fmt, ...)				\
 	_dynamic_func_call_cls(cat, fmt, __drm_dev_dbg,		\
@@ -573,7 +577,11 @@ __printf(1, 2)
 void __drm_err(const char *format, ...);
 
 #if !defined(CONFIG_DRM_USE_DYNAMIC_DEBUG)
-#define __drm_dbg(cat, fmt, ...)		___drm_dbg(NULL, cat, fmt, ##__VA_ARGS__)
+#define __drm_dbg(cat, fmt, ...)					\
+	do {							\
+		if (IS_ENABLED(CONFIG_DRM_DEBUG_PRINT))		\
+			___drm_dbg(NULL, cat, fmt, ##__VA_ARGS__); \
+	} while (0)
 #else
 #define __drm_dbg(cat, fmt, ...)					\
 	_dynamic_func_call_cls(cat, fmt, ___drm_dbg,			\
