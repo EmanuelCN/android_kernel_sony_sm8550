@@ -479,10 +479,10 @@ struct page *__cma_alloc(struct cma *cma, unsigned long count,
 
 	if (WARN_ON_ONCE((gfp_mask & GFP_KERNEL) == 0 ||
 		(gfp_mask & ~(GFP_KERNEL|__GFP_NOWARN|__GFP_NORETRY)) != 0))
-		goto out;
+		return page;
 
 	if (!cma || !cma->count || !cma->bitmap)
-		goto out;
+		return page;
 
 	trace_android_vh_cma_alloc_bypass(cma, count, align, gfp_mask,
 				&page, &bypass);
@@ -493,7 +493,7 @@ struct page *__cma_alloc(struct cma *cma, unsigned long count,
 		(void *)cma, cma->name, count, align);
 
 	if (!count)
-		goto out;
+		return page;
 
 	trace_android_vh_cma_alloc_set_max_retries(&max_retries);
 
@@ -503,7 +503,7 @@ struct page *__cma_alloc(struct cma *cma, unsigned long count,
 	bitmap_count = cma_bitmap_pages_to_bits(cma, count);
 
 	if (bitmap_count > bitmap_maxno)
-		goto out;
+		return page;
 
 	trace_android_vh_cma_alloc_retry(cma->name, &max_retries);
 	trace_android_vh_cma_alloc_lat_start(&stime);
@@ -586,7 +586,6 @@ struct page *__cma_alloc(struct cma *cma, unsigned long count,
 	}
 
 	pr_debug("%s(): returned %p\n", __func__, page);
-out:
 	trace_cma_alloc_finish(name, pfn, page, count, align, ret);
 	trace_android_vh_cma_alloc_lat_end(stime, count);
 	if (page) {
@@ -594,8 +593,7 @@ out:
 		cma_sysfs_account_success_pages(cma, count);
 	} else {
 		count_vm_event(CMA_ALLOC_FAIL);
-		if (cma)
-			cma_sysfs_account_fail_pages(cma, count);
+		cma_sysfs_account_fail_pages(cma, count);
 	}
 
 	return page;
