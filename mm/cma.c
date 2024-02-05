@@ -14,11 +14,6 @@
 
 #define pr_fmt(fmt) "cma: " fmt
 
-#ifdef CONFIG_CMA_DEBUG
-#ifndef DEBUG
-#  define DEBUG
-#endif
-#endif
 #define CREATE_TRACE_POINTS
 
 #include <linux/memblock.h>
@@ -412,19 +407,13 @@ err:
 	return ret;
 }
 
-#ifdef CONFIG_CMA_DEBUG
-#define CMA_DEBUG_SHOW_AREAS_DEFAULT true
-#else
-#define CMA_DEBUG_SHOW_AREAS_DEFAULT false
-#endif
-
 static void cma_debug_show_areas(struct cma *cma)
 {
 	unsigned long next_zero_bit, next_set_bit, nr_zero;
 	unsigned long start = 0;
 	unsigned long nr_part, nr_total = 0;
 	unsigned long nbits = cma_bitmap_maxno(cma);
-	bool show = CMA_DEBUG_SHOW_AREAS_DEFAULT;
+	bool show = true;
 
 	trace_android_vh_cma_debug_show_areas(&show);
 	if (!show)
