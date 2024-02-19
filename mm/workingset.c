@@ -17,6 +17,7 @@
 #include <linux/fs.h>
 #include <linux/mm.h>
 #include <trace/hooks/mm.h>
+#include "internal.h"
 
 /*
  *		Double CLOCK lists

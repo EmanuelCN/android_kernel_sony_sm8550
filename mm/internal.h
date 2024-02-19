@@ -1611,6 +1611,10 @@ static inline void shrinker_debugfs_remove(struct dentry *debugfs_entry,
 }
 #endif /* CONFIG_SHRINKER_DEBUG */
 
+/* Only track the nodes of mappings with shadow entries */
+void workingset_update_node(struct xa_node *node);
+extern struct list_lru shadow_nodes;
+
 #define SRC_PAGE_MAPPED		BIT(0)
 #define SRC_PAGE_MLOCKED	BIT(1)
 #define SRC_PAGE_CLEAN		BIT(2)
