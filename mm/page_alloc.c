@@ -1207,7 +1207,7 @@ static void kernel_init_pages(struct page *page, int numpages)
 	kasan_enable_current();
 }
 
-static __always_inline bool free_pages_prepare(struct page *page,
+static __always_inline bool __free_pages_prepare(struct page *page,
 			unsigned int order, fpi_t fpi_flags)
 {
 	int bad = 0;
@@ -1331,6 +1331,11 @@ static __always_inline bool free_pages_prepare(struct page *page,
 	return true;
 }
 
+bool free_pages_prepare(struct page *page, unsigned int order)
+{
+	return __free_pages_prepare(page, order, FPI_NONE);
+}
+
 /*
  * Frees a number of pages from the PCP lists
  * Assumes all pages on list are in same zone.
@@ -1450,7 +1455,7 @@ static void __free_pages_ok(struct page *page, unsigned int order,
 	if (skip_free_pages_prepare)
 		goto skip_prepare;
 
-	if (!free_pages_prepare(page, order, fpi_flags))
+	if (!__free_pages_prepare(page, order, fpi_flags))
 		return;
 skip_prepare:
 	trace_android_vh_free_pages_ok_bypass(page, order,
@@ -2815,7 +2820,7 @@ static void __free_frozen_pages(struct page *page, unsigned int order,
 		return;
 	}
 
-	if (!free_pages_prepare(page, order, FPI_NONE))
+	if (!__free_pages_prepare(page, order, FPI_NONE))
 		return;
 
 	trace_android_vh_free_page_bypass(page, order, &skip_free_page);
@@ -2896,7 +2901,7 @@ void free_unref_folios(struct folio_batch *folios)
 
 		if (order > 0 && folio_test_large_rmappable(folio))
 			folio_unqueue_deferred_split(folio);
-		if (!free_pages_prepare(&folio->page, order, FPI_NONE))
+		if (!__free_pages_prepare(&folio->page, order, FPI_NONE))
 			continue;
 
 		trace_android_vh_free_folio_bypass(folio, order,
