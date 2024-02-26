@@ -3304,13 +3304,14 @@ static void __split_huge_page(struct page *page, struct list_head *list,
 	struct lruvec *lruvec;
 	struct address_space *swap_cache = NULL;
 	unsigned long offset = 0;
-	unsigned int nr = thp_nr_pages(head);
 	int i, nr_dropped = 0;
+	int order = folio_order(folio);
+	unsigned int nr = 1 << order;
 	bool can_split = folio_can_split(folio);
 
 	/* complete memcg works before add pages to LRU */
 	if (can_split)
-		split_page_memcg(head, nr);
+		split_page_memcg(head, order);
 	else
 		folio_copy_memcg(folio);
 
