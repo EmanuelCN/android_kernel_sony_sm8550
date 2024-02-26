@@ -3311,7 +3311,7 @@ static void __split_huge_page(struct page *page, struct list_head *list,
 
 	/* complete memcg works before add pages to LRU */
 	if (can_split)
-		split_page_memcg(head, order);
+		split_page_memcg(head, order, 0);
 	else
 		folio_copy_memcg(folio);
 
