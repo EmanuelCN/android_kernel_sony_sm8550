@@ -726,7 +726,7 @@ static void __collapse_huge_page_copy_succeeded(pte_t *pte,
 				    NR_ISOLATED_ANON + page_is_file_lru(src_page),
 				    -compound_nr(src_page));
 		unlock_page(src_page);
-		free_swap_cache(src_page);
+		free_swap_cache(page_folio(src_page));
 		putback_lru_page(src_page);
 	}
 }
