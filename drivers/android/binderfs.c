@@ -136,6 +136,14 @@ unlock:
 	return dentry;
 }
 
+static void binderfs_done_creating(struct dentry *dentry)
+{
+	struct inode *dir = d_inode(dentry->d_parent);
+
+	dput(dentry);
+	inode_unlock(dir);
+}
+
 static int binderfs_binder_device_create(struct inode *ref_inode,
 					 struct binderfs_device __user *userp,
 					 struct binderfs_device *req)
@@ -215,8 +223,9 @@ static int binderfs_binder_device_create(struct inode *ref_inode,
 	}
 	inode->i_private = device;
 	d_instantiate(dentry, inode);
+	dget(dentry);
 	fsnotify_create(root->d_inode, dentry);
-	inode_unlock(d_inode(root));
+	binderfs_done_creating(dentry);
 
 	binder_add_device(device);
 
@@ -504,19 +513,17 @@ struct dentry *binderfs_create_file(struct dentry *parent, const char *name,
 	sb = parent_inode->i_sb;
 	new_inode = binderfs_make_inode(sb, S_IFREG | 0444);
 	if (!new_inode) {
-		dput(dentry);
-		dentry = ERR_PTR(-ENOMEM);
-		goto out;
+		binderfs_done_creating(dentry);
+		return ERR_PTR(-ENOMEM);
 	}
 
 	new_inode->i_fop = fops;
 	new_inode->i_private = data;
 	d_instantiate(dentry, new_inode);
+	dget(dentry);
 	fsnotify_create(parent_inode, dentry);
-
-out:
-	inode_unlock(parent_inode);
-	return dentry;
+	binderfs_done_creating(dentry);
+	return dentry; // borrowed
 }
 
 static struct dentry *binderfs_create_dir(struct dentry *parent,
@@ -535,9 +542,8 @@ static struct dentry *binderfs_create_dir(struct dentry *parent,
 	sb = parent_inode->i_sb;
 	new_inode = binderfs_make_inode(sb, S_IFDIR | 0755);
 	if (!new_inode) {
-		dput(dentry);
-		dentry = ERR_PTR(-ENOMEM);
-		goto out;
+		binderfs_done_creating(dentry);
+		return ERR_PTR(-ENOMEM);
 	}
 
 	new_inode->i_fop = &simple_dir_operations;
@@ -545,11 +551,10 @@ static struct dentry *binderfs_create_dir(struct dentry *parent,
 
 	set_nlink(new_inode, 2);
 	d_instantiate(dentry, new_inode);
+	dget(dentry);
 	inc_nlink(parent_inode);
 	fsnotify_mkdir(parent_inode, dentry);
-
-out:
-	inode_unlock(parent_inode);
+	binderfs_done_creating(dentry);
 	return dentry;
 }
 
