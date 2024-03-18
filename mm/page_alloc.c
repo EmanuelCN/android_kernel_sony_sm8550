@@ -3406,17 +3406,18 @@ void drain_zone_pages(struct zone *zone, struct per_cpu_pages *pcp)
  */
 static void drain_pages_zone(unsigned int cpu, struct zone *zone)
 {
-	struct per_cpu_pages *pcp;
-	struct per_cpu_pages_ext *pcp_ext;
+	struct per_cpu_pages_ext *pcp_ext = per_cpu_ptr(zone_per_cpu_pageset(zone), cpu);
+	struct per_cpu_pages *pcp = &pcp_ext->pcp;
+	int count = READ_ONCE(pcp->count);
 
-	pcp_ext = per_cpu_ptr(zone_per_cpu_pageset(zone), cpu);
-	pcp = &pcp_ext->pcp;
-	if (pcp->count) {
+	while (count) {
 		unsigned long flags;
+		int to_drain = min(count, pcp->batch << CONFIG_PCP_BATCH_SCALE_MAX);
+		count -= to_drain;
 
 		/* See drain_zone_pages on why this is disabling IRQs */
 		spin_lock_irqsave(&pcp_ext->lock, flags);
-		free_pcppages_bulk(zone, pcp->count, pcp, 0);
+		free_pcppages_bulk(zone, to_drain, pcp, 0);
 		spin_unlock_irqrestore(&pcp_ext->lock, flags);
 	}
 }
