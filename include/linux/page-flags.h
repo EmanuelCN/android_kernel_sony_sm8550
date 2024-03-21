@@ -859,7 +859,7 @@ static inline void ClearPageCompound(struct page *page)
 	BUG_ON(!PageHead(page));
 	ClearPageHead(page);
 }
-PAGEFLAG(LargeRmappable, large_rmappable, PF_SECOND)
+FOLIO_FLAG(large_rmappable, FOLIO_SECOND_PAGE)
 FOLIO_TEST_FLAG(partially_mapped, FOLIO_SECOND_PAGE)
 /*
  * PG_partially_mapped is protected by deferred_split split_queue_lock,
@@ -868,7 +868,7 @@ FOLIO_TEST_FLAG(partially_mapped, FOLIO_SECOND_PAGE)
 __FOLIO_SET_FLAG(partially_mapped, FOLIO_SECOND_PAGE)
 __FOLIO_CLEAR_FLAG(partially_mapped, FOLIO_SECOND_PAGE)
 #else
-TESTPAGEFLAG_FALSE(LargeRmappable, large_rmappable)
+FOLIO_FLAG_FALSE(large_rmappable)
 FOLIO_TEST_FLAG_FALSE(partially_mapped)
 __FOLIO_SET_FLAG_NOOP(partially_mapped)
 __FOLIO_CLEAR_FLAG_NOOP(partially_mapped)
