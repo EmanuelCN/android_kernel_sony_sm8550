@@ -995,7 +995,7 @@ void folios_put_refs(struct folio_batch *folios, unsigned int *refs)
 		unsigned int nr_refs = refs ? refs[i] : 1;
 		bool direct_free = false;
 
-		if (is_huge_zero_page(&folio->page))
+		if (is_huge_zero_folio(folio))
 			continue;
 
 		if (folio_is_zone_device(folio)) {
