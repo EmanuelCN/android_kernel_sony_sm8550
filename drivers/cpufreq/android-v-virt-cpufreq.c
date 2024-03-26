@@ -158,12 +158,6 @@ static int android_v_cpufreq_verify(struct cpufreq_policy_data *data)
 	if (!policy)
 		return 0;
 
-	/*
-	 * Thermal pressure is being reworked as generic system pressure
-	 * upstream, this won't be needed in future/newer kernels as cpufreq
-	 * pressure will be applied automatically.
-	 */
-	arch_update_thermal_pressure(policy->related_cpus, data->max);
 	cpufreq_cpu_put(policy);
 
 	ret = cpufreq_frequency_table_verify(data, policy->freq_table);
