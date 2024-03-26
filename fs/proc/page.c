@@ -154,7 +154,7 @@ u64 stable_page_flags(struct page *page)
 
 		if (PageLRU(head) || PageAnon(head))
 			u |= 1 << KPF_THP;
-		else if (is_huge_zero_page(head)) {
+		else if (is_huge_zero_folio(page_folio(head))) {
 			u |= 1 << KPF_ZERO_PAGE;
 			u |= 1 << KPF_THP;
 		}
