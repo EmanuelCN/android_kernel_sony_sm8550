@@ -1763,7 +1763,7 @@ ssize_t move_pages(struct userfaultfd_ctx *ctx, unsigned long dst_start,
 			    !pmd_none(dst_pmdval)) {
 				/* Can be a migration entry */
 				if (pmd_present(*src_pmd)) {
-					struct folio *folio = pfn_folio(pmd_pfn(*src_pmd));
+					struct folio *folio = pmd_folio(*src_pmd);
 
 					if (!is_huge_zero_page(&folio->page) &&
 					    !PageAnonExclusive(&folio->page)) {
