@@ -446,7 +446,9 @@ unsigned long do_mmap(struct file *file, unsigned long addr,
 
 		file_backed_len = __filemap_len(inode, pgoff, len, flags);
 
-		flags_mask = LEGACY_MAP_MASK | file->f_op->mmap_supported_flags;
+		flags_mask = LEGACY_MAP_MASK;
+		if (file->f_op->fop_flags & FOP_MMAP_SYNC)
+			flags_mask |= MAP_SYNC;
 
 		switch (flags & MAP_TYPE) {
 		case MAP_SHARED:
