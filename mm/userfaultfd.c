@@ -1052,7 +1052,7 @@ static long move_present_ptes(struct mm_struct *mm,
 		}
 
 		folio_move_anon_rmap(src_folio, dst_vma);
-		WRITE_ONCE(src_folio->index, linear_anon_page_index(dst_vma, dst_addr));
+		src_folio->index = linear_anon_page_index(dst_vma, dst_addr);
 
 		orig_dst_pte = mk_pte(&src_folio->page, dst_vma->vm_page_prot);
 		/* Set soft dirty bit so userspace can notice the pte was moved */
