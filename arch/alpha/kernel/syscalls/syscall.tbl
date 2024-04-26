@@ -496,3 +496,7 @@
 564	common	futex_wait			sys_futex_wait
 565	common	futex_requeue			sys_futex_requeue
 572	common  mseal				sys_mseal
+573	common	setxattrat			sys_setxattrat
+574	common	getxattrat			sys_getxattrat
+575	common	listxattrat			sys_listxattrat
+576	common	removexattrat			sys_removexattrat
