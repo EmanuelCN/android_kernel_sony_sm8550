@@ -2299,8 +2299,7 @@ static unsigned int reclaim_folio_list(struct list_head *folio_list,
 	return nr_reclaimed;
 }
 
-unsigned long __reclaim_pages(struct list_head *folio_list, bool ignore_references,
-			    void *private)
+unsigned long __reclaim_pages(struct list_head *folio_list, void *private)
 {
 	int nid;
 	unsigned int nr_reclaimed = 0;
@@ -2323,21 +2322,21 @@ unsigned long __reclaim_pages(struct list_head *folio_list, bool ignore_referenc
 		}
 
 		nr_reclaimed += reclaim_folio_list(&node_folio_list, NODE_DATA(nid),
-						   ignore_references, private);
+						   true, private);
 		nid = folio_nid(lru_to_folio(folio_list));
 	} while (!list_empty(folio_list));
 
 	nr_reclaimed += reclaim_folio_list(&node_folio_list, NODE_DATA(nid),
-					   ignore_references, private);
+					   true, private);
 
 	memalloc_noreclaim_restore(noreclaim_flag);
 
 	return nr_reclaimed;
 }
 
-unsigned long reclaim_pages(struct list_head *folio_list, bool ignore_references)
+unsigned long reclaim_pages(struct list_head *folio_list)
 {
-	return __reclaim_pages(folio_list, ignore_references, NULL);
+	return __reclaim_pages(folio_list, NULL);
 }
 EXPORT_SYMBOL_GPL(reclaim_pages);
 

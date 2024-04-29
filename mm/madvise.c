@@ -463,7 +463,7 @@ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
 huge_unlock:
 		spin_unlock(ptl);
 		if (pageout)
-			__reclaim_pages(&folio_list, true, private->private);
+			__reclaim_pages(&folio_list, private->private);
 		return 0;
 	}
 
@@ -605,7 +605,7 @@ out:
 		pte_unmap_unlock(start_pte, ptl);
 	}
 	if (pageout)
-		__reclaim_pages(&folio_list, true, private->private);
+		__reclaim_pages(&folio_list, private->private);
 	cond_resched();
 
 	return 0;
@@ -674,7 +674,7 @@ static int madvise_pageout_page_range(struct mmu_gather *tlb,
 
 	trace_android_rvh_madvise_pageout_end(walk_private.private, &folio_list);
 	if (!list_empty(&folio_list))
-		reclaim_pages(&folio_list, true);
+		reclaim_pages(&folio_list);
 
 	return ret;
 }
