@@ -13,5 +13,8 @@
 struct file *backing_file_open(const struct file *user_file, int flags,
 			       const struct path *real_path,
 			       const struct cred *cred);
+struct file *backing_tmpfile_open(const struct file *user_file, int flags,
+				  const struct path *real_parentpath,
+				  umode_t mode, const struct cred *cred);
 
 #endif /* _LINUX_BACKING_FILE_H */
