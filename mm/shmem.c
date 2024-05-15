@@ -1631,52 +1631,30 @@ static gfp_t limit_gfp_mask(gfp_t huge_gfp, gfp_t limit_gfp)
 	return result;
 }
 
-static struct folio *shmem_alloc_hugefolio(gfp_t gfp,
+static struct folio *shmem_alloc_folio(gfp_t gfp, int order,
 		struct shmem_inode_info *info, pgoff_t index)
-{
-	struct address_space *mapping = info->vfs_inode.i_mapping;
-	struct mempolicy *mpol;
-	pgoff_t hindex, ilx;
-	struct page *page;
-	struct folio *folio;
-
-	hindex = round_down(index, HPAGE_PMD_NR);
-	if (xa_find(&mapping->i_pages, &hindex, hindex + HPAGE_PMD_NR - 1,
-								XA_PRESENT))
-		return NULL;
-
-	mpol = shmem_get_pgoff_policy(info, hindex, HPAGE_PMD_ORDER, &ilx);
-	page = alloc_pages_mpol(gfp, HPAGE_PMD_ORDER, mpol, ilx, numa_node_id());
-	mpol_cond_put(mpol);
-
-	folio = page_rmappable_folio(page);
-	if (!folio)
-		count_vm_event(THP_FILE_FALLBACK);
-	return folio;
-}
-
-static struct folio *shmem_alloc_folio(gfp_t gfp,
-			struct shmem_inode_info *info, pgoff_t index)
 {
 	struct mempolicy *mpol;
 	pgoff_t ilx;
-	struct page *page;
 	struct folio *folio = NULL;
 
-	trace_android_rvh_shmem_get_folio(info, &folio);
-	if (folio)
-		return folio;
+	if (!order) {
+		trace_android_rvh_shmem_get_folio(info, &folio);
+		if (folio)
+			return folio;
+	}
 
-	mpol = shmem_get_pgoff_policy(info, index, 0, &ilx);
-	page = alloc_pages_mpol(gfp, 0, mpol, ilx, numa_node_id());
+	mpol = shmem_get_pgoff_policy(info, index, order, &ilx);
+	folio = folio_alloc_mpol(gfp, order, mpol, ilx, numa_node_id());
 	mpol_cond_put(mpol);
 
-	return (struct folio *)page;
+	return folio;
 }
 
 static struct folio *shmem_alloc_and_acct_folio(gfp_t gfp, struct inode *inode,
 		pgoff_t index, bool huge)
 {
+	struct address_space *mapping = inode->i_mapping;
 	struct shmem_inode_info *info = SHMEM_I(inode);
 	struct folio *folio;
 	int nr;
@@ -1690,10 +1668,21 @@ static struct folio *shmem_alloc_and_acct_folio(gfp_t gfp, struct inode *inode,
 	if (err)
 		goto failed;
 
-	if (huge)
-		folio = shmem_alloc_hugefolio(gfp, info, index);
-	else
-		folio = shmem_alloc_folio(gfp, info, index);
+	if (huge) {
+		pgoff_t hindex = round_down(index, HPAGE_PMD_NR);
+
+		if (xa_find(&mapping->i_pages, &hindex,
+				hindex + HPAGE_PMD_NR - 1, XA_PRESENT)) {
+			folio = NULL;
+		} else {
+			folio = shmem_alloc_folio(gfp, HPAGE_PMD_ORDER, info,
+						  hindex);
+			if (!folio)
+				count_vm_event(THP_FILE_FALLBACK);
+		}
+	} else {
+		folio = shmem_alloc_folio(gfp, 0, info, index);
+	}
 	if (folio) {
 		__folio_set_locked(folio);
 		__folio_set_swapbacked(folio);
@@ -1743,7 +1732,7 @@ static int shmem_replace_folio(struct folio **foliop, gfp_t gfp,
 	 */
 	gfp &= ~GFP_CONSTRAINT_MASK;
 	VM_BUG_ON_FOLIO(folio_test_large(old), old);
-	new = shmem_alloc_folio(gfp, info, index);
+	new = shmem_alloc_folio(gfp, 0, info, index);
 	if (!new)
 		return -ENOMEM;
 
@@ -2619,7 +2608,7 @@ int shmem_mfill_atomic_pte(pmd_t *dst_pmd,
 
 	if (!*foliop) {
 		ret = -ENOMEM;
-		folio = shmem_alloc_folio(gfp, info, pgoff);
+		folio = shmem_alloc_folio(gfp, 0, info, pgoff);
 		if (!folio)
 			goto out_unacct_blocks;
 
