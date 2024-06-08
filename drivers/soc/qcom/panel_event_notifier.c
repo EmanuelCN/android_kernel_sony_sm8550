@@ -139,7 +139,9 @@ void panel_event_notification_trigger(enum panel_event_notifier_tag tag,
 	for (i = 0; i < PANEL_EVENT_NOTIFIER_CLIENT_MAX; i++) {
 		mutex_lock(&panel_event_notifier_entries_lock);
 		entry = &panel_event_notifier_entries[i];
-		if (notification->panel != entry->panel) {
+		/* The LPM client subscribes to the primary tag without a panel. */
+		if (notification->panel != entry->panel &&
+		    !(i == PANEL_EVENT_NOTIFIER_CLIENT_LPM && entry->handler)) {
 			pr_debug("invalid panel found notification_panel\n");
 			mutex_unlock(&panel_event_notifier_entries_lock);
 			continue;
