@@ -945,6 +945,7 @@ static int __init qcom_lpm_governor_init(void)
 		goto cpuhp_setup_fail;
 
 	register_pm_notifier(&suspend_lpm_nb);
+	cpuidle_register_wfi_only(&lpm_governor, &sleep_disabled);
 	lpm_register_panel_notifier();
 
 	return 0;
