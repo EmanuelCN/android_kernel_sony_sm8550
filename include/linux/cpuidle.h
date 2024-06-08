@@ -309,6 +309,9 @@ struct cpuidle_governor {
 };
 
 extern int cpuidle_register_governor(struct cpuidle_governor *gov);
+void cpuidle_register_wfi_only(const struct cpuidle_governor *gov,
+			      const bool *flag);
+bool cpuidle_wfi_only(void);
 extern s64 cpuidle_governor_latency_req(unsigned int cpu);
 
 #define __CPU_PM_CPU_IDLE_ENTER(low_level_idle_enter,			\
