@@ -47,7 +47,7 @@
 #define UPDATE_REASON(i, u)			(BIT(u) << (MAX_LPM_CPUS * i))
 
 bool prediction_disabled;
-bool sleep_disabled = IS_REACHABLE(CONFIG_QCOM_PANEL_EVENT_NOTIFIER);
+bool __read_mostly sleep_disabled = IS_REACHABLE(CONFIG_QCOM_PANEL_EVENT_NOTIFIER);
 static bool suspend_in_progress;
 static bool traces_registered;
 static struct cluster_governor *cluster_gov_ops;
@@ -116,7 +116,7 @@ static bool lpm_disallowed(s64 sleep_ns, int cpu)
 	if (!check_cpu_isactive(cpu))
 		return false;
 
-	if ((READ_ONCE(sleep_disabled) || sleep_ns < 0))
+	if (sleep_ns < 0)
 		return true;
 
 	return false;
@@ -462,7 +462,7 @@ static int lpm_cpu_qos_notify(struct notifier_block *nfb,
 	struct lpm_cpu *cpu_gov = container_of(nfb, struct lpm_cpu, nb);
 	int cpu = cpu_gov->cpu;
 
-	if (!cpu_gov->enable)
+	if (!cpu_gov->enable || READ_ONCE(sleep_disabled))
 		return NOTIFY_OK;
 
 	preempt_disable();
@@ -625,7 +625,7 @@ static int lpm_select(struct cpuidle_driver *drv, struct cpuidle_device *dev,
 		      bool *stop_tick)
 {
 	struct lpm_cpu *cpu_gov = this_cpu_ptr(&lpm_cpu_data);
-	s64 latency_req = get_cpus_qos(cpumask_of(dev->cpu));
+	s64 latency_req;
 	ktime_t delta_tick;
 	u64 reason = 0;
 	uint64_t duration_ns, htime = 0;
@@ -634,9 +634,15 @@ static int lpm_select(struct cpuidle_driver *drv, struct cpuidle_device *dev,
 	if (!cpu_gov)
 		return 0;
 
+	if (likely(READ_ONCE(sleep_disabled))) {
+		cpu_gov->last_idx = -1;
+		return 0;
+	}
+
 	if (cpu_gov->cpu_off_invoked)
 		return 0;
 
+	latency_req = get_cpus_qos(cpumask_of(dev->cpu));
 	do_div(latency_req, NSEC_PER_USEC);
 	cpu_gov->predicted = 0;
 	cpu_gov->predict_started = false;
@@ -728,11 +734,14 @@ static void lpm_idle_enter(void *unused, int *state, struct cpuidle_device *dev)
 	u64 reason = 0;
 	unsigned long flags;
 
-	if (*state == 0)
+	if (*state <= 0 || !cpu_gov->enable)
 		return;
 
-	if (!cpu_gov->enable)
+	if (READ_ONCE(sleep_disabled)) {
+		cpu_gov->last_idx = -1;
+		*state = 0;
 		return;
+	}
 
 	/* Restrict to WFI state if there is an IPI pending on current CPU */
 	spin_lock_irqsave(&cpu_gov->lock, flags);
