@@ -138,25 +138,7 @@ static ssize_t sleep_disabled_show(struct kobject *kobj,
 				 struct kobj_attribute *attr,
 				 char *buf)
 {
-	return scnprintf(buf, PAGE_SIZE, "%u\n", sleep_disabled);
-}
-
-static ssize_t sleep_disabled_store(struct kobject *kobj,
-				  struct kobj_attribute *attr,
-				  const char *buf, size_t count)
-{
-	bool val;
-	int ret;
-
-	ret = kstrtobool(buf, &val);
-	if (ret) {
-		pr_err("Invalid argument passed\n");
-		return ret;
-	}
-
-	sleep_disabled = val;
-
-	return count;
+	return scnprintf(buf, PAGE_SIZE, "%u\n", READ_ONCE(sleep_disabled));
 }
 
 static ssize_t prediction_disabled_show(struct kobject *kobj,
@@ -184,7 +166,7 @@ static ssize_t prediction_disabled_store(struct kobject *kobj,
 	return count;
 }
 
-static struct kobj_attribute attr_sleep_disabled = __ATTR_RW(sleep_disabled);
+static struct kobj_attribute attr_sleep_disabled = __ATTR_RO(sleep_disabled);
 static struct kobj_attribute attr_prediction_disabled = __ATTR_RW(prediction_disabled);
 
 static struct attribute *lpm_gov_attrs[] = {

@@ -6,6 +6,7 @@
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
+#include <linux/atomic.h>
 #include <linux/cpu.h>
 #include <linux/cpuidle.h>
 #include <linux/cpu_pm.h>
@@ -16,6 +17,7 @@
 #include <linux/pm_qos.h>
 #include <linux/sched/idle.h>
 #include <linux/smp.h>
+#include <linux/soc/qcom/panel_event_notifier.h>
 #include <linux/spinlock.h>
 #include <linux/string.h>
 #include <linux/suspend.h>
@@ -45,12 +47,60 @@
 #define UPDATE_REASON(i, u)			(BIT(u) << (MAX_LPM_CPUS * i))
 
 bool prediction_disabled;
-bool sleep_disabled = true;
+bool sleep_disabled = IS_REACHABLE(CONFIG_QCOM_PANEL_EVENT_NOTIFIER);
 static bool suspend_in_progress;
 static bool traces_registered;
 static struct cluster_governor *cluster_gov_ops;
 
 DEFINE_PER_CPU(struct lpm_cpu, lpm_cpu_data);
+
+#if IS_REACHABLE(CONFIG_QCOM_PANEL_EVENT_NOTIFIER)
+static void lpm_update_sleep_disabled(bool disabled)
+{
+	if (xchg(&sleep_disabled, disabled) != disabled)
+		wake_up_all_idle_cpus();
+}
+
+static void lpm_panel_event_notify(enum panel_event_notifier_tag tag,
+				   struct panel_event_notification *notification,
+				   void *data)
+{
+	bool on;
+
+	if (!notification->notif_data.early_trigger)
+		return;
+
+	switch (notification->notif_type) {
+	case DRM_PANEL_EVENT_UNBLANK:
+		on = true;
+		break;
+	case DRM_PANEL_EVENT_BLANK:
+	case DRM_PANEL_EVENT_BLANK_LP:
+		on = false;
+		break;
+	default:
+		return;
+	}
+
+	lpm_update_sleep_disabled(on);
+}
+
+static void lpm_register_panel_notifier(void)
+{
+	void *cookie;
+
+	cookie = panel_event_notifier_register(PANEL_EVENT_NOTIFICATION_PRIMARY,
+					     PANEL_EVENT_NOTIFIER_CLIENT_LPM,
+					     NULL, lpm_panel_event_notify, NULL);
+	if (!IS_ERR(cookie))
+		return;
+
+	pr_warn("Failed to register LPM panel notifier: %pe\n", cookie);
+	lpm_update_sleep_disabled(false);
+}
+#else
+static inline void lpm_register_panel_notifier(void) {}
+#endif
 
 static inline bool check_cpu_isactive(int cpu)
 {
@@ -66,7 +116,7 @@ static bool lpm_disallowed(s64 sleep_ns, int cpu)
 	if (!check_cpu_isactive(cpu))
 		return false;
 
-	if ((sleep_disabled || sleep_ns < 0))
+	if ((READ_ONCE(sleep_disabled) || sleep_ns < 0))
 		return true;
 
 	return false;
@@ -348,7 +398,7 @@ static void update_cpu_history(struct lpm_cpu *cpu_gov)
 	u64 measured_us = ktime_to_us(cpu_gov->dev->last_residency_ns);
 	struct cpuidle_state *target;
 
-	if (sleep_disabled || prediction_disabled || idx < 0 ||
+	if (READ_ONCE(sleep_disabled) || prediction_disabled || idx < 0 ||
 	    idx > cpu_gov->drv->state_count - 1)
 		return;
 
@@ -886,6 +936,7 @@ static int __init qcom_lpm_governor_init(void)
 		goto cpuhp_setup_fail;
 
 	register_pm_notifier(&suspend_lpm_nb);
+	lpm_register_panel_notifier();
 
 	return 0;
 
