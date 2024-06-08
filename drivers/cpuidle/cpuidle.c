@@ -85,6 +85,9 @@ void wake_idle_cpus_in_mask(const struct cpumask *mask)
 {
 	unsigned long cpus;
 
+	if (cpuidle_wfi_only() && !idle_should_enter_s2idle())
+		return;
+
 	cpus = atomic_read(&idled) & *cpumask_bits(mask);
 	if (cpus)
 		arch_send_wakeup_ipi_mask(to_cpumask(&cpus));
