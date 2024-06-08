@@ -41,6 +41,28 @@ LIST_HEAD(cpuidle_detected_devices);
 static int enabled_devices;
 static int off __read_mostly;
 static int initialized __read_mostly;
+static const struct cpuidle_governor *wfi_only_governor __read_mostly;
+static const bool *wfi_only_flag __read_mostly;
+
+/*
+ * Register a WFI-only flag owned by a permanent governor. Publish the
+ * governor before its flag so readers can match the active governor.
+ */
+void cpuidle_register_wfi_only(const struct cpuidle_governor *gov,
+			      const bool *flag)
+{
+	WRITE_ONCE(wfi_only_governor, gov);
+	smp_store_release(&wfi_only_flag, flag);
+}
+EXPORT_SYMBOL_GPL(cpuidle_register_wfi_only);
+
+bool cpuidle_wfi_only(void)
+{
+	const bool *flag = smp_load_acquire(&wfi_only_flag);
+
+	return flag && READ_ONCE(*flag) &&
+	       READ_ONCE(cpuidle_curr_governor) == READ_ONCE(wfi_only_governor);
+}
 
 #ifdef CONFIG_SMP
 static atomic_t idled = ATOMIC_INIT(0);
