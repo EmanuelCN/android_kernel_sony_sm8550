@@ -206,9 +206,7 @@ int swap_writeout(struct folio *folio, struct swap_iocb **swap_plug)
 		return ret;
 	}
 	if (zswap_store(folio)) {
-		folio_start_writeback(folio);
 		folio_unlock(folio);
-		folio_end_writeback(folio);
 		return 0;
 	}
 	__swap_writepage(folio, &wbc);
