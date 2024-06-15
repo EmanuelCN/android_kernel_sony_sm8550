@@ -1453,6 +1453,9 @@ default_check:
 		return -EINVAL;
 	}
 
+	if (!is_remount && !f2fs_lfs_mode(sbi))
+		set_opt(sbi, ATGC);
+
 	if (f2fs_is_readonly(sbi) && test_opt(sbi, FLUSH_MERGE)) {
 		f2fs_err(sbi, "FLUSH_MERGE not compatible with readonly mode");
 		return -EINVAL;
@@ -2253,6 +2256,7 @@ static void default_options(struct f2fs_sb_info *sbi, bool remount)
 	F2FS_OPTION(sbi).errors = MOUNT_ERRORS_CONTINUE;
 	F2FS_OPTION(sbi).resizable_tail_secno = 0;
 
+	set_opt(sbi, GC_MERGE);
 	set_opt(sbi, INLINE_XATTR);
 	set_opt(sbi, INLINE_DATA);
 	set_opt(sbi, INLINE_DENTRY);
