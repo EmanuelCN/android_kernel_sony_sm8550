@@ -1488,7 +1488,7 @@ void free_hpage(struct page *page, fpi_t fpi_flags)
 EXPORT_SYMBOL_GPL(free_hpage);
 #endif
 
-void __free_pages_core(struct page *page, unsigned int order,
+void __meminit __free_pages_core(struct page *page, unsigned int order,
 		enum meminit_context context)
 {
 	unsigned int nr_pages = 1 << order;
