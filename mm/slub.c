@@ -2009,30 +2009,6 @@ static inline bool need_slab_obj_ext(void)
 	return false;
 }
 
-static inline struct slabobj_ext *
-prepare_slab_obj_exts_hook(struct kmem_cache *s, gfp_t flags, void *p)
-{
-	struct slab *slab;
-
-	if (!p)
-		return NULL;
-
-	if (s->flags & (SLAB_NO_OBJ_EXT | SLAB_NOLEAKTRACE))
-		return NULL;
-
-	if (flags & __GFP_NO_OBJ_EXT)
-		return NULL;
-
-	slab = virt_to_slab(p);
-	if (!slab_obj_exts(slab) &&
-	    WARN(alloc_slab_obj_exts(slab, s, flags, false),
-		 "%s, %s: Failed to create slab extension vector!\n",
-		 __func__, s->name))
-		return NULL;
-
-	return slab_obj_exts(slab) + obj_to_index(s, slab, p);
-}
-
 #else /* CONFIG_SLAB_OBJ_EXT */
 
 static int alloc_slab_obj_exts(struct slab *slab, struct kmem_cache *s,
@@ -2048,12 +2024,6 @@ static inline void free_slab_obj_exts(struct slab *slab)
 static inline bool need_slab_obj_ext(void)
 {
 	return false;
-}
-
-static inline struct slabobj_ext *
-prepare_slab_obj_exts_hook(struct kmem_cache *s, gfp_t flags, void *p)
-{
-	return NULL;
 }
 
 #endif /* CONFIG_SLAB_OBJ_EXT */
