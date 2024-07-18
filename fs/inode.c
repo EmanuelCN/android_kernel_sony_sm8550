@@ -2383,6 +2383,15 @@ static void __wait_on_freeing_inode(struct inode *inode, bool locked)
 	struct wait_bit_queue_entry wqe;
 	struct wait_queue_head *wq_head;
 
+	/*
+	 * Handle racing against evict(), see that routine for more details.
+	 */
+	if (unlikely(inode_unhashed(inode))) {
+		WARN_ON(locked);
+		spin_unlock(&inode->i_lock);
+		return;
+	}
+
 	wq_head = inode_bit_waitqueue(&wqe, inode, __I_NEW);
 	prepare_to_wait_event(wq_head, &wqe.wq_entry, TASK_UNINTERRUPTIBLE);
 	spin_unlock(&inode->i_lock);
