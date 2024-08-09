@@ -966,6 +966,7 @@ PAGEFLAG_FALSE(HasHWPoisoned, has_hwpoisoned)
 #define PG_guard	0x00000400
 #define PG_hugetlb	0x00000800
 #define PG_large_kmalloc        0x00001000
+#define PG_unaccepted	0x00002000
 /* Unlike the legacy types, ZSMALLOC uses the low bits for object offsets. */
 #define PG_zsmalloc	0x08000000
 #define ZSMALLOC_PAGE_TYPE_MASK	0xff000000
@@ -1098,6 +1099,13 @@ FOLIO_TEST_FLAG_FALSE(hugetlb)
 #endif
 
 PAGE_TYPE_OPS(LargeKmalloc, large_kmalloc, large_kmalloc)
+
+/*
+ * Mark pages that has to be accepted before touched for the first time.
+ *
+ * Serialized with zone lock.
+ */
+PAGE_TYPE_OPS(Unaccepted, unaccepted, unaccepted)
 
 /**
  * PageHuge - Determine if the page belongs to hugetlbfs
