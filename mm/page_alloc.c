@@ -7716,7 +7716,7 @@ static bool cond_accept_memory(struct zone *zone, unsigned int order,
 	if (alloc_flags & ALLOC_NOLOCK)
 		return false;
 
-	wmark = high_wmark_pages(zone);
+	wmark = promo_wmark_pages(zone);
 
 	/*
 	 * Watermarks have not been initialized yet.
@@ -7726,7 +7726,7 @@ static bool cond_accept_memory(struct zone *zone, unsigned int order,
 	if (!wmark)
 		return try_to_accept_memory_one(zone);
 
-	/* How much to accept to get to high watermark? */
+	/* How much to accept to get to promo watermark? */
 	to_accept = wmark -
 		    (zone_page_state(zone, NR_FREE_PAGES) -
 		    __zone_watermark_unusable_free(zone, order, 0) -
