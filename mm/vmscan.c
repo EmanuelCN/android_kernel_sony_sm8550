@@ -695,7 +695,7 @@ typedef enum {
  * pageout is called by shrink_folio_list() for each dirty folio.
  */
 static pageout_t pageout(struct folio *folio, struct address_space *mapping,
-			 struct swap_iocb **plug)
+			 struct swap_iocb **plug, struct list_head *folio_list)
 {
 	int res;
 
@@ -726,8 +726,13 @@ static pageout_t pageout(struct folio *folio, struct address_space *mapping,
 
 	folio_set_reclaim(folio);
 
+	/*
+	 * The large shmem folio can be split if CONFIG_THP_SWAP is not enabled
+	 * or we failed to allocate contiguous swap entries, in which case
+	 * the split out folios get added back to folio_list.
+	 */
 	if (shmem_mapping(mapping))
-		res = shmem_writeout(folio, plug, NULL);
+		res = shmem_writeout(folio, plug, folio_list);
 	else
 		res = swap_writeout(folio, plug);
 
@@ -1397,11 +1402,6 @@ retry:
 						goto activate_locked_split;
 				}
 			}
-		} else if (folio_test_swapbacked(folio) &&
-			   folio_test_large(folio)) {
-			/* Split shmem folio */
-			if (split_folio_to_list(folio, folio_list))
-				goto keep_locked;
 		}
 
 		if (folio_ref_count(folio) == 1) {
@@ -1498,12 +1498,25 @@ retry:
 			if (!sc->may_writepage)
 				goto keep_locked;
 
-			switch (pageout(folio, mapping, &plug)) {
+			switch (pageout(folio, mapping, &plug, folio_list)) {
 			case PAGE_KEEP:
 				goto keep_locked;
 			case PAGE_ACTIVATE:
+				/*
+				 * If shmem folio is split when writeback to swap,
+				 * the tail pages will make their own pass through
+				 * this function and be accounted then.
+				 */
+				if (nr_pages > 1 && !folio_test_large(folio)) {
+					sc->nr_scanned -= (nr_pages - 1);
+					nr_pages = 1;
+				}
 				goto activate_locked;
 			case PAGE_SUCCESS:
+				if (nr_pages > 1 && !folio_test_large(folio)) {
+					sc->nr_scanned -= (nr_pages - 1);
+					nr_pages = 1;
+				}
 				if (folio_test_writeback(folio)) {
 					trace_android_vh_handle_folio_writeback(folio, &bypass);
 					goto keep;
