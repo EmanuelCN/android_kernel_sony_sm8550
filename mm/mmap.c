@@ -1586,8 +1586,7 @@ unmap_and_free_file_vma:
 
 	vma_iter_set(&vmi, vma->vm_end);
 	/* Undo any partial mapping done by a device driver. */
-	unmap_region(mm, &vmi.mas, vma, prev, next, vma->vm_start,
-		     vma->vm_end, vma->vm_end, true);
+	unmap_region(&vmi.mas, vma, prev, next);
 free_iter_vma:
 	vma_iter_free(&vmi);
 free_vma:
