@@ -159,7 +159,7 @@ unsigned long __thp_vma_allowable_orders(struct vm_area_struct *vma,
 	 */
 	if (!in_pf && shmem_file(vma->vm_file))
 		return shmem_allowable_huge_orders(file_inode(vma->vm_file),
-						   vma, vma_start_pgoff(vma),
+						   vma, vma_start_pgoff(vma), 0,
 						   !enforce_sysfs);
 
 	if (!vma_is_anonymous(vma)) {
