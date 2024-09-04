@@ -1459,10 +1459,13 @@ static void free_one_page(struct zone *zone, struct page *page,
 			unsigned int p_order = p->order;
 
 			split_large_buddy(zone, p, page_to_pfn(p), p_order, fpi_flags);
+			__count_vm_events(PGFREE, 1 << p_order);
 		}
 	}
 	split_large_buddy(zone, page, pfn, order, fpi_flags);
 	spin_unlock_irqrestore(&zone->lock, flags);
+
+	__count_vm_events(PGFREE, 1 << order);
 }
 
 static void __free_pages_ok(struct page *page, unsigned int order,
@@ -1498,8 +1501,6 @@ skip_prepare:
 		return;
 
 	free_one_page(zone, page, pfn, order, fpi_flags);
-
-	__count_vm_events(PGFREE, 1 << order);
 }
 
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
