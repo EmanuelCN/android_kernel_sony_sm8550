@@ -1646,6 +1646,8 @@ static void free_one_page(struct zone *zone,
 	}
 	__free_one_page(page, pfn, zone, order, migratetype, fpi_flags);
 	spin_unlock_irqrestore(&zone->lock, flags);
+
+	__count_vm_events(PGFREE, 1 << order);
 }
 
 static void __meminit __init_single_page(struct page *page, unsigned long pfn,
