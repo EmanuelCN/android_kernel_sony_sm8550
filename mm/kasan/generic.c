@@ -391,11 +391,14 @@ void kasan_cache_create(struct kmem_cache *cache, unsigned int *size,
 	 *    be touched after it was freed, or
 	 * 2. Object has a constructor, which means it's expected to
 	 *    retain its content until the next allocation, or
-	 * 3. Object is too small.
+	 * 3. Object is too small, or
+	 * 4. It is from a kmalloc cache which enables the debug option
+	 *    to store original size.
 	 * Otherwise cache->kasan_info.free_meta_offset = 0 is implied.
 	 */
 	if ((cache->flags & SLAB_TYPESAFE_BY_RCU) || cache->ctor ||
-	    cache->object_size < sizeof(struct kasan_free_meta)) {
+	    cache->object_size < sizeof(struct kasan_free_meta) ||
+	    slub_debug_orig_size(cache)) {
 		ok_size = *size;
 
 		cache->kasan_info.free_meta_offset = *size;
