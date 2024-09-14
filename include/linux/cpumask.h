@@ -24,7 +24,7 @@
  */
 #define cpumask_pr_args(maskp)		nr_cpu_ids, cpumask_bits(maskp)
 
-#if (NR_CPUS == 1) || defined(CONFIG_FORCE_NR_CPUS)
+#if (NR_CPUS == 1) || (NR_CPUS <= BITS_PER_LONG) || defined(CONFIG_FORCE_NR_CPUS)
 #define nr_cpu_ids ((unsigned int)NR_CPUS)
 #else
 extern unsigned int nr_cpu_ids;
@@ -32,7 +32,7 @@ extern unsigned int nr_cpu_ids;
 
 static inline void set_nr_cpu_ids(unsigned int nr)
 {
-#if (NR_CPUS == 1) || defined(CONFIG_FORCE_NR_CPUS)
+#if (NR_CPUS == 1) || (NR_CPUS <= BITS_PER_LONG) || defined(CONFIG_FORCE_NR_CPUS)
 	WARN_ON(nr != nr_cpu_ids);
 #else
 	nr_cpu_ids = nr;
@@ -239,7 +239,12 @@ static inline unsigned int cpumask_next_zero(int n, const struct cpumask *srcp)
 	/* -1 is a legal arg here. */
 	if (n != -1)
 		cpumask_check(n);
-	return find_next_zero_bit(cpumask_bits(srcp), small_cpumask_bits, n+1);
+	if (small_const_nbits(small_cpumask_bits)) {
+		unsigned long bits = ~*cpumask_bits(srcp);
+
+		return find_next_bit(&bits, small_cpumask_bits, n + 1);
+	}
+	return find_next_zero_bit(cpumask_bits(srcp), small_cpumask_bits, n + 1);
 }
 
 #if NR_CPUS == 1
@@ -416,6 +421,13 @@ unsigned int cpumask_any_but(const struct cpumask *mask, unsigned int cpu)
 	unsigned int i;
 
 	cpumask_check(cpu);
+	if (small_const_nbits(small_cpumask_bits)) {
+		unsigned long bits = *cpumask_bits(mask);
+
+		if (likely(cpu < small_cpumask_bits))
+			bits &= ~BIT(cpu);
+		return find_first_bit(&bits, small_cpumask_bits);
+	}
 	for_each_cpu(i, mask)
 		if (i != cpu)
 			break;
