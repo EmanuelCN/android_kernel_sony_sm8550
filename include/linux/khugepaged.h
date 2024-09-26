@@ -2,7 +2,6 @@
 #ifndef _LINUX_KHUGEPAGED_H
 #define _LINUX_KHUGEPAGED_H
 
-#include <linux/sched/coredump.h> /* MMF_VM_HUGEPAGE */
 #include <linux/mm.h>
 
 extern unsigned int khugepaged_max_ptes_none __read_mostly;
