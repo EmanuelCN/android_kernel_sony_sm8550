@@ -40,7 +40,7 @@
 #endif
 
 struct cma cma_areas[MAX_CMA_AREAS];
-unsigned cma_area_count;
+unsigned int cma_area_count;
 DEFINE_MUTEX(cma_mutex);
 EXPORT_SYMBOL_GPL(cma_mutex);
 
@@ -145,7 +145,6 @@ out_error:
 	totalcma_pages -= cma->count;
 	cma->count = 0;
 	pr_err("CMA area %s could not be activated\n", cma->name);
-	return;
 }
 
 static int __init cma_init_reserved_areas(void)
