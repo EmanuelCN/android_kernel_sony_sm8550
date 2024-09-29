@@ -1854,80 +1854,6 @@ static void ufs_qcom_populate_cluster_info(struct ufs_hba *hba)
 		dev_err(hba->dev, "allocating memory for cpufreq info failed\n");
 	}
 }
-
-static void ufs_qcom_set_affinity_hint(struct ufs_hba *hba, bool prime)
-{
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-	unsigned int set = 0;
-	unsigned int clear = 0;
-	int ret;
-	cpumask_t *affinity_mask;
-
-	if (prime) {
-		set = IRQ_NO_BALANCING;
-		affinity_mask = &host->perf_mask;
-	} else {
-		clear = IRQ_NO_BALANCING;
-		affinity_mask = &host->def_mask;
-	}
-
-	irq_modify_status(hba->irq, clear, set);
-	ret = irq_set_affinity_hint(hba->irq, affinity_mask);
-	if (ret < 0)
-		dev_err(host->hba->dev, "prime=%d, err=%d\n", prime, ret);
-}
-
-static void ufs_qcom_set_esi_affinity_hint(struct ufs_hba *hba)
-{
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-	const cpumask_t *mask;
-	struct msi_desc *desc;
-	unsigned int set = IRQ_NO_BALANCING;
-	unsigned int clear = 0;
-	int ret, i = 0;
-
-	if (!host->esi_affinity_mask)
-		return;
-
-	msi_lock_descs(hba->dev);
-	msi_for_each_desc(desc, hba->dev, MSI_DESC_ALL) {
-		/* Affine IRQ for each desc parsed from DT node */
-		mask = get_cpu_mask(host->esi_affinity_mask[i]);
-		if (!cpumask_subset(mask, cpu_possible_mask)) {
-			dev_err(hba->dev, "Invalid esi-cpu affinity mask passed, using default\n");
-			mask = cpu_possible_mask;
-		}
-
-		irq_modify_status(desc->irq, clear, set);
-		ret = irq_set_affinity_hint(desc->irq, mask);
-		if (ret < 0)
-			dev_err(hba->dev, "%s: Failed to set affinity hint to cpu %d for ESI %d, err = %d\n",
-					__func__, i, desc->irq, ret);
-		i++;
-	}
-	msi_unlock_descs(hba->dev);
-}
-
-static int ufs_qcom_cpu_online(unsigned int cpu)
-{
-	struct ufs_hba *hba = ufs_qcom_hosts[0]->hba;
-
-	ufs_qcom_set_esi_affinity_hint(hba);
-
-	return 0;
-}
-
-static void ufs_qcom_toggle_pri_affinity(struct ufs_hba *hba, bool on)
-{
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-
-	if (on && atomic_read(&host->therm_mitigation))
-		return;
-
-	atomic_set(&host->hi_pri_en, on);
-	ufs_qcom_set_affinity_hint(hba, on);
-}
-
 static void ufs_qcom_cpufreq_dwork(struct work_struct *work)
 {
 	struct ufs_qcom_host *host = container_of(to_delayed_work(work),
@@ -1943,12 +1869,8 @@ static void ufs_qcom_cpufreq_dwork(struct work_struct *work)
 
 	if (cur_thres > host->max_boost_thres && !host->cur_freq_vote) {
 		scale_up = 1;
-		if (host->irq_affinity_support)
-			ufs_qcom_toggle_pri_affinity(host->hba, true);
 	} else if (cur_thres < host->min_boost_thres && host->cur_freq_vote) {
 		scale_up = 0;
-		if (host->irq_affinity_support)
-			ufs_qcom_toggle_pri_affinity(host->hba, false);
 	} else
 		goto out;
 
@@ -3188,244 +3110,6 @@ out_err:
 	host->cpu_info = NULL;
 }
 
-/**
- * cpu_to_cluster_id - cpu to cluster id mapping.
- * @hba: per adapter instance
- * Return cluster id associated with the cpu
- */
-static int cpu_to_cluster_id(struct ufs_qcom_host *host, u32 cpu)
-{
-	int i;
-
-	for (i = 0; i < host->num_cpus; i++) {
-		if (cpumask_test_cpu(cpu, &host->cpu_info[i].default_cluster_mask))
-			break;
-	}
-	return i;
-}
-
-/**
- * ufs_qcom_get_new_esi_affinity - Get new CQ esi affinity
- * from the available CPU within the cluster.
- * @cid: Cluster id
- * @pos: CQ/CPU number
- */
-
-static void ufs_qcom_get_new_esi_affinity(struct ufs_qcom_host *host, int cid, int pos)
-{
-	int i;
-	int max_cpu = host->cpu_info[cid].last_cpu;
-	int min_cpu = host->cpu_info[cid].first_cpu;
-
-	for (i = max_cpu; i >= min_cpu; i--) {
-		if (cpumask_test_cpu(i, &host->esi_mask))
-			continue;
-		host->esi_affinity_mask[pos] = i;
-		break;
-	}
-}
-
-/**
- * ufs_qcom_first_partial_cpu - Get first partial cpu index.
- * This would be last cpu from the first partial cpu cluster.
- *
- * Return last cpu from the first partial cpu cluster.
- */
-static int ufs_qcom_first_partial_cpu(struct ufs_qcom_host *host)
-{
-	int i;
-	int index = -1;
-
-	for (i = 0 ; i < host->num_cpus; i++) {
-		if (cpumask_weight(&host->cpu_info[i].available_cluster_mask) !=
-			(cpumask_weight(&host->cpu_info[i].default_cluster_mask))) {
-			index = host->cpu_info[i].last_cpu + 1;
-			break;
-		}
-	}
-	return index;
-}
-
-
-/**
- * ufs_qcom_update_esi_affinity_mask - Update esi affinity for all CQ.
- * THis is called only for partial cpu case to update esi_affinity mask
- * due to some partial cpu availability.
- */
-static void ufs_qcom_update_esi_affinity_mask(struct ufs_qcom_host *host, int num_cqs)
-{
-	cpumask_t localclustermask[MAX_NUM_CLUSTERS];
-	int cid = -1;
-	int  first_hole_index = -1;
-	int i, j, pos = 0;
-	int last_cpu = -1;
-	int qultivate_cid = -1;
-	u32 cpu;
-
-	first_hole_index = ufs_qcom_first_partial_cpu(host);
-
-	if (first_hole_index == -1) {
-		dev_info(host->hba->dev, "Not a partial cpu device, any cpu could be disabled using sysfs\n");
-		return;
-	}
-
-	for (i = 0 ; i < host->num_cpus; i++)
-		cpumask_copy(&localclustermask[i], &host->cpu_info[i].available_cluster_mask);
-
-	qultivate_cid = cpu_to_cluster_id(host, first_hole_index);
-
-  /**
-   *  If any of CPU from any cluster is Fused, hole is created at last index
-   *  of that clusters. All higher clusters is left shifted and hole is filled.
-   *  This happen recursively for all clusters.
-   *
-   *  Out loop traverse from start of clusters to end of the clusters and inner loop traverse from
-   *  next clusters to end of clusters. If any hole is created in current cluster, all subsequent
-   *  cluster is left shited by no of hole present in current cluster.
-   *
-   *          c0      c1       c2
-   *      |0  1  2| 3  4  5 |  6  7 |   (Logical CPU Number)
-   *     -----------------------------
-   *      |2  3  4| 2  3  4 | 7  7  | (ESI Affinity)
-   *     ----------------------------
-   *
-   *
-   *                   |
-   *                   |
-   *                   |
-   *                  \ /
-   *
-   *    |0  1 | 2  3  4  5| 6  7 |   (Logical CPU Number)
-   *    ----------------------------
-   *    |2 |3 |4 |2 |3 |7 |7 |X  |  updated Esi Affinity
-   *    ---------------------------
-   *
-   *
-   *
-   *  If any of cpu from any cluster is Fused, hole is created at last index of that
-   *  clusters. All higher clusters is shifted right and hole is filled. This happen
-   *  recursively for all clusters.
-   *
-   *
-   *  Outer loop(i) traverses from start of clusters to end of the clusters and inner
-   *  loop traverse from next clusters to end of clusters. If any hole is created in
-   *  current cluster index (i), all subsequent
-   *  clusters is left shited by no of hole present in current cluster.
-   */
-	for (i = qultivate_cid ; i < (host->num_cpus - 1); i++) {
-		pos = cpumask_weight(&host->cpu_info[i].default_cluster_mask) -
-			cpumask_weight(&localclustermask[i]);
-		for (j = i + 1; j < host->num_cpus ; j++) {
-			if (pos)
-				localclustermask[j].bits[0] =
-					(host->cpu_info[j].available_cluster_mask.bits[0]) << pos;
-		}
-	}
-
-	for (i = 0, j = 0 ; i < num_cqs; i++) {
-		cpu = host->esi_affinity_mask[i];
-		cid = cpu_to_cluster_id(host, cpu);
-
-		if (BIT(i) & localclustermask[cid].bits[0]) {
-			host->esi_affinity_mask[j] = host->esi_affinity_mask[i];
-			j++;
-		}
-	}
-
-	/* last logical cpu would be j */
-	last_cpu = j;
-
-	/**
-	 * Loop through each of the esi affinity index, if value
-	 * is less than first_hole_index no change is required,
-	 * but if value is more than first_hole_index then get
-	 * the new esi affinity from the available cpu available
-	 */
-	for (i = 0; i < last_cpu; i++) {
-		cpu = host->esi_affinity_mask[i];
-		cid = cpu_to_cluster_id(host, cpu);
-		if (host->esi_affinity_mask[i] < first_hole_index)
-			continue;
-		else
-			ufs_qcom_get_new_esi_affinity(host, cid, i);
-	}
-
-	/* Prepare the new esi_mask based on the updated esi_affinity */
-	cpumask_clear(&host->esi_mask);
-	/* Populate esi mask */
-	for (i = 0; i < last_cpu; i++)
-		cpumask_set_cpu(host->esi_affinity_mask[i], &host->esi_mask);
-}
-
-
-static void ufs_qcom_parse_irq_affinity(struct ufs_hba *hba)
-{
-	struct device *dev = hba->dev;
-	struct device_node *np = dev->of_node;
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-	int mask = 0, i;
-	int num_cqs = 0;
-
-	/*
-	 * In a system where CPUs are partially populated, the cpu mapping
-	 * would be rearranged. Disable irq affinity in that case.
-	 * The UFS performance may be impacted.
-	 * Check sys/devices/system/cpu/possible for possible cause of
-	 * performance degradation.
-	 */
-
-	if (ufs_qcom_partial_cpu_found(host) && !host->is_qultivate_support)
-		return;
-
-	if (!np)
-		return;
-
-	of_property_read_u32(np, "qcom,prime-mask", &mask);
-	host->perf_mask.bits[0] = mask & cpu_possible_mask->bits[0];
-	if (!mask || !cpumask_subset(&host->perf_mask, cpu_possible_mask)) {
-		dev_err(dev, "Invalid group prime mask 0x%x\n", mask);
-		host->perf_mask.bits[0] = UFS_QCOM_IRQ_PRIME_MASK;
-	}
-	mask = 0;
-	of_property_read_u32(np, "qcom,silver-mask", &mask);
-	host->def_mask.bits[0] = mask & cpu_possible_mask->bits[0];
-	if (!mask || !cpumask_subset(&host->def_mask, cpu_possible_mask)) {
-		dev_err(dev, "Invalid group silver mask 0x%x\n", mask);
-		host->def_mask.bits[0] = UFS_QCOM_IRQ_SLVR_MASK;
-	}
-
-	/* If device includes perf mask, enable dynamic irq affinity feature */
-	if (host->perf_mask.bits[0])
-		host->irq_affinity_support = true;
-
-	mask = 0;
-	if (of_find_property(dev->of_node, "qcom,esi-affinity-mask", &mask)) {
-		num_cqs = mask/sizeof(*host->esi_affinity_mask);
-		host->esi_affinity_mask = devm_kcalloc(hba->dev, num_cqs,
-							sizeof(*host->esi_affinity_mask),
-							GFP_KERNEL);
-		if (!host->esi_affinity_mask)
-			return;
-
-		mask = of_property_read_variable_u32_array(np, "qcom,esi-affinity-mask",
-				host->esi_affinity_mask, 0, num_cqs);
-
-		if (mask < 0) {
-			dev_info(dev, "Not found esi-affinity-mask property values\n");
-			return;
-		}
-
-		/* Populate esi mask */
-		for (i = 0; i < num_cqs; i++)
-			cpumask_set_cpu(host->esi_affinity_mask[i], &host->esi_mask);
-
-		if (ufs_qcom_partial_cpu_found(host))
-			ufs_qcom_update_esi_affinity_mask(host, num_cqs);
-
-		/* Ensure the esi-mask only includes possible CPUs. */
-		cpumask_and(&host->esi_mask, &host->esi_mask, cpu_possible_mask);
-	}
-}
 
 /* ufs_qcom_storage_boost_param_init - Init Storage boost param */
 static void ufs_qcom_storage_boost_param_init(struct ufs_hba *hba)
@@ -3500,11 +3184,9 @@ static int ufs_qcom_set_cur_therm_state(struct thermal_cooling_device *tcd,
 		dev_warn(tcd->devdata,
 			"Going into UFS host thermal mitigation state, performance may be impacted before UFS host thermal mitigation stops\n");
 
-		/* Stop setting hi-pri to requests and set irq affinity to default value */
+		/* Stop boosting on behalf of requests */
 		atomic_set(&host->therm_mitigation, 1);
 		cancel_dwork_unvote_cpufreq(hba);
-		if (host->irq_affinity_support)
-			ufs_qcom_toggle_pri_affinity(hba, false);
 
 		/* Set the default auto-hiberate idle timer to 1 ms */
 		ufshcd_auto_hibern8_update(hba, ufs_qcom_us_to_ahit(1000));
@@ -4185,7 +3867,6 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 
 	ufs_qcom_populate_cluster_info(hba);
 	ufs_qcom_qos_init(hba);
-	ufs_qcom_parse_irq_affinity(hba);
 	ufs_qcom_ber_mon_init(hba);
 	ufs_qcom_storage_boost_param_init(hba);
 	host->ufs_ipc_log_ctx = ipc_log_context_create(UFS_QCOM_MAX_LOG_SZ,
@@ -5537,9 +5218,6 @@ static int ufs_qcom_config_esi(struct ufs_hba *hba)
 
 out:
 	if (!ret) {
-		ufs_qcom_set_esi_affinity_hint(hba);
-		cpuhp_setup_state_nocalls(CPUHP_AP_ONLINE_DYN,
-					"ufs_qcom:online", ufs_qcom_cpu_online, NULL);
 		host->esi_enabled = true;
 	}
 
@@ -5806,38 +5484,7 @@ static ssize_t irq_affinity_support_store(struct device *dev,
 		struct device_attribute *attr,
 		const char *buf, size_t count)
 {
-	struct ufs_hba *hba = dev_get_drvdata(dev);
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-	bool value;
-
-	if (!capable(CAP_SYS_ADMIN))
-		return -EACCES;
-
-	if (kstrtobool(buf, &value))
-		return -EINVAL;
-
-	/* if current irq_affinity_support is same as requested one, don't proceed */
-	if (value == host->irq_affinity_support)
-		goto out;
-
-	/* if perf-mask is not set, don't proceed */
-	if (!host->perf_mask.bits[0])
-		goto out;
-
-	if (ufs_qcom_partial_cpu_found(host) && !host->is_qultivate_support)
-		goto out;
-
-	host->irq_affinity_support = !!value;
-	/* Reset cpu affinity accordingly */
-	if (host->irq_affinity_support)
-		ufs_qcom_set_affinity_hint(hba, true);
-	else
-		ufs_qcom_set_affinity_hint(hba, false);
-
 	return count;
-
-out:
-	return -EINVAL;
 }
 
 static ssize_t irq_affinity_support_show(struct device *dev,
@@ -6112,9 +5759,6 @@ static void ufs_qcom_hook_compl_command(void *param, struct ufs_hba *hba,
 						ufshcd_readl(hba,
 							REG_UTP_TRANSFER_REQ_DOOR_BELL),
 						sz);
-
-			if ((host->irq_affinity_support) && atomic_read(&host->hi_pri_en) && rq)
-				rq->cmd_flags |= REQ_POLLED;
 
 			return;
 		}
