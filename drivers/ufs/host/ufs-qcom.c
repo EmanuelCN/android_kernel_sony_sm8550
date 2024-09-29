@@ -60,8 +60,6 @@
 #define VDDP_REF_CLK_MAX_UV        1200000
 #define VCCQ_DEFAULT_1_2V	1200000
 
-#define UFS_QCOM_LOAD_MON_DLY_MS 5
-
 #define	ANDROID_BOOT_DEV_MAX	30
 
 #define	UFS_QCOM_IRQ_PRIME_MASK	0x80
@@ -93,7 +91,6 @@ enum {
 
 static char android_boot_dev[ANDROID_BOOT_DEV_MAX];
 
-static DEFINE_PER_CPU(struct freq_qos_request, qos_min_req);
 
 int ufsqcom_dump_regs(struct ufs_hba *hba, size_t offset, size_t len,
 		     const char *prefix, enum ufshcd_res id)
@@ -197,11 +194,7 @@ static void ufs_qcom_parse_lpm(struct ufs_qcom_host *host);
 static void ufs_qcom_parse_wb(struct ufs_qcom_host *host);
 static int ufs_qcom_set_dme_vs_core_clk_ctrl_max_freq_mode(struct ufs_hba *hba);
 static int ufs_qcom_init_sysfs(struct ufs_hba *hba);
-static int ufs_qcom_update_qos_constraints(struct qos_cpu_group *qcg,
-					   enum constraint type);
-static int ufs_qcom_unvote_qos_all(struct ufs_hba *hba);
 static void ufs_qcom_parse_g4_workaround_flag(struct ufs_qcom_host *host);
-static int ufs_qcom_mod_min_cpufreq(unsigned int cpu, s32 new_val);
 static int ufs_qcom_config_shared_ice(struct ufs_qcom_host *host);
 static int ufs_qcom_ber_threshold_set(const char *val, const struct kernel_param *kp);
 static int ufs_qcom_ber_duration_set(const char *val, const struct kernel_param *kp);
@@ -275,15 +268,6 @@ static int ufs_qcom_ber_duration_set(const char *val, const struct kernel_param 
 		override_ber_duration = false;
 
 	return param_set_int(val, kp);
-}
-
-/**
- * Checks if the populated CPUs are the same as the SoC's max CPUs.
- * Return: 1 if some CPUs are not populated (partial); 0 otherwise.
- */
-static inline bool ufs_qcom_partial_cpu_found(struct ufs_qcom_host *host)
-{
-	return cpumask_weight(cpu_possible_mask) != host->max_cpus;
 }
 
 /**
@@ -427,33 +411,6 @@ out:
 	memalloc_noio_restore(noio_flag);
 	return -ENOMEM;
 }
-
-static inline void cancel_dwork_unvote_cpufreq(struct ufs_hba *hba)
-{
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-	int err, i;
-
-	if (host->cpufreq_dis)
-		return;
-
-	cancel_delayed_work_sync(&host->fwork);
-
-	if (!host->cur_freq_vote)
-		return;
-	atomic_set(&host->num_reqs_threshold, 0);
-
-	for (i = 0; i < host->num_cpus; i++) {
-		err = ufs_qcom_mod_min_cpufreq(host->cpu_info[i].first_cpu,
-				       host->cpu_info[i].min_cpu_scale_freq);
-	if (err < 0)
-		dev_err(hba->dev, "fail set cpufreq-fmin_def %d\n", err);
-	else
-		host->cur_freq_vote = false;
-		dev_dbg(hba->dev, "%s: err=%d,cpu=%u\n", __func__, err,
-			host->cpu_info[i].first_cpu);
-	}
-}
-
 static int ufs_qcom_get_pwr_dev_param(struct ufs_qcom_dev_params *qcom_param,
 				      struct ufs_pa_layer_attr *dev_max,
 				      struct ufs_pa_layer_attr *agreed_pwr)
@@ -1708,233 +1665,6 @@ static int ufs_qcom_disable_vreg(struct device *dev, struct ufs_vreg *vreg)
 out:
 	return ret;
 }
-
-
-static int ufs_qcom_mod_min_cpufreq(unsigned int cpu, s32 new_val)
-{
-	int ret = 0;
-	struct freq_qos_request *qos_req;
-
-	cpus_read_lock();
-	if (cpu_online(cpu)) {
-		qos_req = &per_cpu(qos_min_req, cpu);
-		ret = freq_qos_update_request(qos_req, new_val);
-	}
-	cpus_read_unlock();
-	return ret;
-}
-
-static int ufs_qcom_init_cpu_minfreq_req(struct ufs_qcom_host *host)
-{
-	struct cpufreq_policy *policy;
-	struct freq_qos_request *req;
-	unsigned int cpu;
-	int ret = -EINVAL;
-	int i;
-
-	for (i = 0; i < host->num_cpus; i++) {
-		cpu = (unsigned int)host->cpu_info[i].first_cpu;
-
-		policy = cpufreq_cpu_get(cpu);
-		if (!policy) {
-			dev_err(host->hba->dev, "Failed to get cpu(%u)freq policy\n",
-			cpu);
-			return -EINVAL;
-		}
-
-		req = &per_cpu(qos_min_req, cpu);
-		ret = freq_qos_add_request(&policy->constraints, req, FREQ_QOS_MIN,
-					FREQ_QOS_MIN_DEFAULT_VALUE);
-		cpufreq_cpu_put(policy);
-		if (ret < 0) {
-			dev_err(host->hba->dev, "Failed to add freq qos req(%u), err=%d\n",
-				cpu, ret);
-			break;
-		}
-	}
-
-	return ret;
-}
-
-/**
- * ufs_qcom_populate_default_cpu_mask - Populate default cpu mask for every
- * clusters.
- */
-static int ufs_qcom_populate_default_cpu_mask(struct ufs_qcom_host *host)
-{
-	struct device_node *np = host->hba->dev->of_node;
-	u32 cluster_mask_len;
-	const __be32 *prop;
-	u32 num_clusters;
-	int i, ret = 0;
-
-	if (!np)
-		goto out;
-
-	prop = of_get_property(np, "qcom,cluster-mask", &cluster_mask_len);
-	if (!prop) {
-		pr_err("Property qcom,cluster-mask not found\n");
-		ret = -ENOENT;
-		goto out;
-	}
-
-	num_clusters = cluster_mask_len/sizeof(u32);
-	for (i = 0; i < num_clusters; i++)
-		host->cpu_info[i].default_cluster_mask.bits[0] = be32_to_cpu(prop[i]);
-
-out:
-	return ret;
-}
-
-/**
- * ufs_qcom_populate_cluster_info - Populate all the clusters related
- * information (available mask, actual mask , cpu frequency, first logical
- * cpu , last logical cpu).
- * @hba: per adapter instance
- */
-static void ufs_qcom_populate_cluster_info(struct ufs_hba *hba)
-{
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-	int cid_cpu[MAX_NUM_CLUSTERS] = {-1, -1, -1, -1};
-	struct cpu_freq_info *cpu_freq_info;
-	int cid = -1;
-	int prev_cid = -1;
-	int i, cpu = 0;
-
-	host->is_qultivate_support = true;
-
-	/*
-	 * Due to Logical contiguous CPU numbering, one to one mapping
-	 * between physical and logical cpu is no more applicable.
-	 * Hence populate the cpu mask dynamically to avoid static
-	 * device tree configuration.
-	 */
-	for_each_cpu(cpu, cpu_possible_mask) {
-		cid = topology_cluster_id(cpu);
-		if (cid != prev_cid) {
-			cid_cpu[cid] = cpu;
-			prev_cid = cid;
-			host->num_cpus++;
-		}
-	}
-
-	/* populate qos perf and non perf mask */
-	for (i = 0; i < host->num_cpus; i++) {
-		/* Target having single cluster, populate just the perf mask */
-		if (host->num_cpus == 1)
-			host->qos_perf_mask.bits[0] = topology_cluster_cpumask(cid_cpu[i])->bits[0];
-		else {
-			/* First cluster is nonperf cluster, remaining clusters are perf clusters */
-			if (i == 0)
-				host->qos_non_perf_mask.bits[0] =
-					topology_cluster_cpumask(cid_cpu[i])->bits[0];
-			else
-				host->qos_perf_mask.bits[0] |=
-					topology_cluster_cpumask(cid_cpu[i])->bits[0];
-
-		}
-	}
-
-	/* Allocate and Populate cpu_info struct to store cluster specific info */
-	cpu_freq_info = kzalloc(sizeof(struct cpu_freq_info) * host->num_cpus, GFP_KERNEL);
-	if (cpu_freq_info) {
-		for (i = 0; i < host->num_cpus; i++) {
-			cpu_freq_info[i].first_cpu = cid_cpu[i];
-			cpu_freq_info[i].available_cluster_mask.bits[0] =
-				topology_cluster_cpumask(cid_cpu[i])->bits[0];
-			cpu_freq_info[i].last_cpu =
-				cpumask_last(&cpu_freq_info[i].available_cluster_mask);
-		}
-
-		host->cpu_info = cpu_freq_info;
-		if (ufs_qcom_populate_default_cpu_mask(host))
-			host->is_qultivate_support = false;
-	} else {
-		host->is_qultivate_support = false;
-		dev_err(hba->dev, "allocating memory for cpufreq info failed\n");
-	}
-}
-static void ufs_qcom_cpufreq_dwork(struct work_struct *work)
-{
-	struct ufs_qcom_host *host = container_of(to_delayed_work(work),
-							struct ufs_qcom_host,
-							fwork);
-	unsigned long cur_thres = atomic_read(&host->num_reqs_threshold);
-	unsigned int freq_val = -1;
-	int err = -1;
-	int scale_up;
-	int i;
-
-	atomic_set(&host->num_reqs_threshold, 0);
-
-	if (cur_thres > host->max_boost_thres && !host->cur_freq_vote) {
-		scale_up = 1;
-	} else if (cur_thres < host->min_boost_thres && host->cur_freq_vote) {
-		scale_up = 0;
-	} else
-		goto out;
-
-	host->cur_freq_vote = true;
-	for (i = 0; i < host->num_cpus; i++) {
-		if (scale_up)
-			freq_val = host->cpu_info[i].max_cpu_scale_freq;
-		else
-			freq_val = host->cpu_info[i].min_cpu_scale_freq;
-
-		err = ufs_qcom_mod_min_cpufreq(host->cpu_info[i].first_cpu, freq_val);
-		if (err < 0) {
-			dev_err(host->hba->dev, "fail set cpufreq-fmin,freq_val=%u,cpu=%u,err=%d\n",
-				freq_val, host->cpu_info[i].first_cpu, err);
-			host->cur_freq_vote = false;
-		} else if (freq_val == host->cpu_info[i].min_cpu_scale_freq)
-			host->cur_freq_vote = false;
-		dev_dbg(host->hba->dev, "cur_freq_vote=%d,freq_val=%u,cth=%lu,cpu=%u\n",
-			host->cur_freq_vote, freq_val, cur_thres, host->cpu_info[i].first_cpu);
-	}
-out:
-	queue_delayed_work(host->ufs_qos->workq, &host->fwork,
-			   msecs_to_jiffies(host->boost_monitor_timer));
-}
-
-static int add_group_qos(struct qos_cpu_group *qcg, enum constraint type)
-{
-	int cpu, err;
-	struct dev_pm_qos_request *qos_req = qcg->qos_req;
-
-	for_each_cpu(cpu, &qcg->mask) {
-		dev_dbg(qcg->host->hba->dev, "%s: cpu: %d | mask: 0x%lx | assoc-qos-req: %p\n",
-			__func__, cpu, qcg->mask.bits[0], qos_req);
-		memset(qos_req, 0,
-		       sizeof(struct dev_pm_qos_request));
-		err = dev_pm_qos_add_request(get_cpu_device(cpu),
-					     qos_req,
-					     DEV_PM_QOS_RESUME_LATENCY,
-					     type);
-		if (err < 0)
-			return err;
-		qos_req++;
-	}
-	return 0;
-}
-
-static int remove_group_qos(struct qos_cpu_group *qcg)
-{
-	int err, cpu;
-	struct dev_pm_qos_request *qos_req = qcg->qos_req;
-
-	for_each_cpu(cpu, &qcg->mask) {
-		if (!dev_pm_qos_request_active(qos_req)) {
-			qos_req++;
-			continue;
-		}
-		err = dev_pm_qos_remove_request(qos_req);
-		if (err < 0)
-			return err;
-		qos_req++;
-	}
-	return 0;
-}
-
 static void ufs_qcom_device_reset_ctrl(struct ufs_hba *hba, bool asserted)
 {
 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
@@ -1975,8 +1705,6 @@ static int ufs_qcom_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op,
 					host->vddp_ref_clk);
 		if (host->parent_vreg && !hba->auto_bkops_enabled)
 			ufs_qcom_disable_vreg(hba->dev, host->parent_vreg);
-		if (!err)
-			err = ufs_qcom_unvote_qos_all(hba);
 	}
 
 	if (!err && ufs_qcom_is_link_off(hba) && host->device_reset)
@@ -1994,7 +1722,6 @@ static int ufs_qcom_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op,
 			hba->spm_lvl, hba->uic_link_state,
 			hba->curr_dev_pwr_mode, err);
 
-	cancel_dwork_unvote_cpufreq(hba);
 	ufs_qcom_ice_suspend(host);
 	return err;
 }
@@ -2586,30 +2313,6 @@ static void ufs_qcom_set_caps(struct ufs_hba *hba)
 	if (host->hw_ver.major >= 0x5)
 		host->caps |= UFS_QCOM_CAP_SHARED_ICE;
 }
-
-static int ufs_qcom_unvote_qos_all(struct ufs_hba *hba)
-{
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-	struct ufs_qcom_qos_req *ufs_qos_req = host->ufs_qos;
-	struct qos_cpu_group *qcg;
-	int err = 0, i;
-
-	if (!host->ufs_qos)
-		return 0;
-
-	qcg = ufs_qos_req->qcg;
-	for (i = 0; i < ufs_qos_req->num_groups; i++, qcg++) {
-		flush_work(&qcg->vwork);
-		if (!qcg->voted)
-			continue;
-		err = ufs_qcom_update_qos_constraints(qcg, QOS_MAX);
-		if (err)
-			dev_err(hba->dev, "Failed (%d) removing qos grp(%d)\n",
-				err, i);
-	}
-	return err;
-}
-
 static void ufs_qcom_wait_for_cq_hp_update(struct ufs_hba *hba)
 {
 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
@@ -2717,8 +2420,6 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
 			ufs_qcom_icc_set_bw(host, ufs_qcom_bw_table[MODE_MIN][0][0].mem_bw,
 				ufs_qcom_bw_table[MODE_MIN][0][0].cfg_bw);
 
-			err = ufs_qcom_unvote_qos_all(hba);
-			cancel_dwork_unvote_cpufreq(hba);
 			idle_start = ktime_get();
 		} else {
 			err = ufs_qcom_phy_power_on(hba);
@@ -2734,11 +2435,6 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
 			for (mode = 0; mode < UFS_QCOM_BER_MODE_MAX; mode++)
 				idle_time[mode] += ktime_to_ms(ktime_sub(ktime_get(),
 									idle_start));
-
-			if (!host->cpufreq_dis && !atomic_read(&host->therm_mitigation)) {
-				queue_delayed_work(host->ufs_qos->workq, &host->fwork,
-				msecs_to_jiffies(host->boost_monitor_timer));
-			}
 		}
 		if (!err)
 			atomic_set(&host->clks_on, on);
@@ -2858,269 +2554,6 @@ static void ufs_qcom_save_host_ptr(struct ufs_hba *hba)
 		dev_err(hba->dev, "invalid host index %d\n", id);
 }
 
-static int tag_to_cpu(struct ufs_hba *hba, unsigned int tag)
-{
-	struct ufshcd_lrb *lrbp = &hba->lrb[tag];
-
-	if (lrbp && lrbp->cmd && scsi_cmd_to_rq(lrbp->cmd))
-		return blk_mq_rq_cpu(scsi_cmd_to_rq(lrbp->cmd));
-	return -EINVAL;
-}
-
-static struct qos_cpu_group *cpu_to_group(struct ufs_qcom_qos_req *r,
-					  unsigned int cpu)
-{
-	int i;
-	struct qos_cpu_group *g = r->qcg;
-
-	if (cpu > num_possible_cpus())
-		return NULL;
-	for (i = 0; i < r->num_groups; i++, g++) {
-		if (cpumask_test_cpu(cpu, &g->mask))
-			return &r->qcg[i];
-	}
-	return NULL;
-}
-
-static int ufs_qcom_update_qos_constraints(struct qos_cpu_group *qcg,
-					   enum constraint type)
-{
-	unsigned int vote;
-	int cpu, err;
-	struct dev_pm_qos_request *qos_req = qcg->qos_req;
-
-	if (type == QOS_MAX)
-		vote = S32_MAX;
-	else
-		vote = qcg->votes[type];
-
-	dev_dbg(qcg->host->hba->dev, "%s: qcg: %p | const: %d\n",
-		__func__, qcg, type);
-	if (qcg->curr_vote == vote)
-		return 0;
-	for_each_cpu(cpu, &qcg->mask) {
-		err = dev_pm_qos_update_request(qos_req, vote);
-		dev_dbg(qcg->host->hba->dev, "%s: vote: %d | cpu: %d | qos_req: %p\n",
-			__func__, vote, cpu, qos_req);
-		if (err < 0)
-			return err;
-		++qos_req;
-	}
-	if (type == QOS_MAX)
-		qcg->voted = false;
-	else
-		qcg->voted = true;
-	qcg->curr_vote = vote;
-	return 0;
-}
-
-static void ufs_qcom_qos(struct ufs_hba *hba, int tag)
-{
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-	struct qos_cpu_group *qcg;
-	int cpu;
-
-	if (!host->ufs_qos)
-		return;
-	cpu = tag_to_cpu(hba, tag);
-	if (cpu < 0)
-		return;
-	qcg = cpu_to_group(host->ufs_qos, cpu);
-	if (!qcg)
-		return;
-
-	if (qcg->perf_core && !host->cpufreq_dis)
-		atomic_inc(&host->num_reqs_threshold);
-
-	if (qcg->voted) {
-		dev_dbg(qcg->host->hba->dev, "%s: qcg: %p | Mask: 0x%lx - Already voted - return\n",
-			__func__, qcg, qcg->mask.bits[0]);
-		return;
-	}
-	queue_work(host->ufs_qos->workq, &qcg->vwork);
-	dev_dbg(hba->dev, "Queued QoS work- cpu: %d\n", cpu);
-}
-
-static void ufs_qcom_vote_work(struct work_struct *work)
-{
-	int err;
-	struct qos_cpu_group *qcg = container_of(work, struct qos_cpu_group,
-						 vwork);
-
-	err = ufs_qcom_update_qos_constraints(qcg, QOS_PERF);
-	if (err)
-		dev_err(qcg->host->hba->dev, "%s: update qos - failed: %d\n",
-			__func__, err);
-}
-
-static int ufs_qcom_setup_qos(struct ufs_hba *hba)
-{
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-	struct device *dev = hba->dev;
-	struct ufs_qcom_qos_req *qr = host->ufs_qos;
-	struct qos_cpu_group *qcg = qr->qcg;
-	struct cpufreq_policy *policy;
-	int i, err;
-
-	for (i = 0; i < qr->num_groups; i++, qcg++) {
-		qcg->qos_req = kcalloc(cpumask_weight(&qcg->mask),
-					sizeof(struct dev_pm_qos_request),
-					GFP_KERNEL);
-		if (!qcg->qos_req) {
-			err = -ENOMEM;
-			if (!i)
-				return err;
-			goto free_mem;
-		}
-		dev_dbg(dev, "%s: qcg: %p | mask: 0x%lx | mask-wt: %d | qos_req: %p\n",
-			__func__, qcg, qcg->mask.bits[0], cpumask_weight(&qcg->mask),
-			qcg->qos_req);
-		err = add_group_qos(qcg, S32_MAX);
-		if (err < 0) {
-			dev_err(dev, "Fail (%d) add qos-req: grp-%d\n",
-				err, i);
-			if (!i) {
-				kfree(qcg->qos_req);
-				return err;
-			}
-			goto free_mem;
-		}
-		INIT_WORK(&qcg->vwork, ufs_qcom_vote_work);
-	}
-
-	for (i = 0; i < host->num_cpus; i++) {
-		policy = cpufreq_cpu_get(host->cpu_info[i].first_cpu);
-		if (!policy) {
-			dev_err(dev, "Failed cpufreq policy,cpu=%u\n", host->cpu_info[i].first_cpu);
-			host->cpufreq_dis = true;
-			break;
-		}
-		host->cpu_info[i].min_cpu_scale_freq = policy->cpuinfo.min_freq;
-		host->cpu_info[i].max_cpu_scale_freq = policy->cpuinfo.max_freq;
-		cpufreq_cpu_put(policy);
-	}
-
-	if (!host->cpufreq_dis) {
-		err = ufs_qcom_init_cpu_minfreq_req(host);
-		if (err) {
-			dev_err(dev, "Failed to register for freq_qos: %d\n",
-				err);
-			host->cpufreq_dis = true;
-		} else {
-			INIT_DELAYED_WORK(&host->fwork, ufs_qcom_cpufreq_dwork);
-		}
-	}
-	qr->workq = create_singlethread_workqueue("qc_ufs_qos_swq");
-	if (qr->workq)
-		return 0;
-	err = -1;
-free_mem:
-	while (i--) {
-		kfree(qcg->qos_req);
-		qcg--;
-	}
-	return err;
-}
-
-static void ufs_qcom_qos_init(struct ufs_hba *hba)
-{
-	struct device *dev = hba->dev;
-	struct device_node *np = dev->of_node;
-	struct device_node *group_node;
-	struct ufs_qcom_qos_req *qr;
-	struct qos_cpu_group *qcg;
-	int i, err;
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-
-	host->cpufreq_dis = true;
-	/*
-	 * In a system where CPUs are partially populated, the cpu mapping
-	 * would be rearranged. Disable the QoS and CPU frequency scaling
-	 * in that case. The UFS performance may be impacted.
-	 * Check sys/devices/system/cpu/possible for possible cause of
-	 * performance degradation.
-	 */
-
-	if (ufs_qcom_partial_cpu_found(host) && !host->is_qultivate_support) {
-		dev_err(hba->dev, "%s: QoS disabled. Check partial CPUs\n",
-			__func__);
-		return;
-	}
-
-	if (!of_get_available_child_count(np)) {
-		dev_err(dev, "QoS groups undefined\n");
-		return;
-	}
-
-	qr = kzalloc(sizeof(*qr), GFP_KERNEL);
-	if (!qr)
-		return;
-
-	host->ufs_qos = qr;
-	qr->num_groups = of_get_available_child_count(np);
-	dev_dbg(hba->dev, "num-groups: %d\n", qr->num_groups);
-
-	qcg = kzalloc(sizeof(*qcg) * qr->num_groups, GFP_KERNEL);
-	if (!qcg) {
-		kfree(qr);
-		host->ufs_qos = NULL;
-		return;
-	}
-	qr->qcg = qcg;
-	for_each_available_child_of_node(np, group_node) {
-		if (of_property_read_bool(group_node, "perf")) {
-			qcg->perf_core = true;
-			host->cpufreq_dis = false;
-			qcg->mask.bits[0] = host->qos_perf_mask.bits[0];
-		} else {
-			qcg->mask.bits[0] = host->qos_non_perf_mask.bits[0];
-			if (host->enforce_high_irq_cpus)
-				qcg->perf_core = true;
-		}
-
-		err = of_property_count_u32_elems(group_node, "vote");
-		if (err <= 0) {
-			dev_err(dev, "1 vote is needed, bailing out: %d\n",
-				err);
-			goto out_err;
-		}
-		qcg->votes = kmalloc(sizeof(*qcg->votes) * err, GFP_KERNEL);
-		if (!qcg->votes)
-			goto out_err;
-		for (i = 0; i < err; i++) {
-			if (of_property_read_u32_index(group_node, "vote", i,
-						       &qcg->votes[i]))
-				goto out_vote_err;
-		}
-		dev_dbg(dev, "%s: qcg: %p\n", __func__, qcg);
-		qcg->host = host;
-		++qcg;
-	}
-	if (ufs_qcom_setup_qos(hba))
-		goto out_vote_err;
-	return;
-out_vote_err:
-	for (i = 0, qcg = qr->qcg; i < qr->num_groups; i++, qcg++)
-		kfree(qcg->votes);
-out_err:
-	kfree(qr->qcg);
-	kfree(qr);
-	host->ufs_qos = NULL;
-	kfree(host->cpu_info);
-	host->cpu_info = NULL;
-}
-
-
-/* ufs_qcom_storage_boost_param_init - Init Storage boost param */
-static void ufs_qcom_storage_boost_param_init(struct ufs_hba *hba)
-{
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-
-	host->boost_monitor_timer = UFS_QCOM_LOAD_MON_DLY_MS;
-	host->min_boost_thres = NUM_REQS_LOW_THRESH;
-	host->max_boost_thres = NUM_REQS_HIGH_THRESH;
-}
-
 /* Returns the max mitigation level supported */
 static int ufs_qcom_get_max_therm_state(struct thermal_cooling_device *tcd,
 				  unsigned long *data)
@@ -3184,9 +2617,7 @@ static int ufs_qcom_set_cur_therm_state(struct thermal_cooling_device *tcd,
 		dev_warn(tcd->devdata,
 			"Going into UFS host thermal mitigation state, performance may be impacted before UFS host thermal mitigation stops\n");
 
-		/* Stop boosting on behalf of requests */
 		atomic_set(&host->therm_mitigation, 1);
-		cancel_dwork_unvote_cpufreq(hba);
 
 		/* Set the default auto-hiberate idle timer to 1 ms */
 		ufshcd_auto_hibern8_update(hba, ufs_qcom_us_to_ahit(1000));
@@ -3532,36 +2963,6 @@ static void ufs_qcom_parse_pbl_rst_workaround_flag(struct ufs_qcom_host *host)
 }
 
 /*
- * ufs_qcom_parse_storage_boost_flag - read storage boost flag entry from DT
- */
-static void ufs_qcom_parse_storage_boost_flag(struct ufs_qcom_host *host)
-{
-	struct device_node *np = host->hba->dev->of_node;
-
-	if (!np)
-		return;
-
-	host->enforce_high_irq_cpus = of_property_read_bool(np, "qcom,enforce-high-irq-cpus");
-}
-
-/*
- * ufs_qcom_parse_max_cpus - read "qcom,max-cpus" entry from DT
- */
-static void ufs_qcom_parse_max_cpus(struct ufs_qcom_host *host)
-{
-	struct device_node *np = host->hba->dev->of_node;
-
-	if (!np)
-		return;
-
-	of_property_read_u32(np, "qcom,max-cpus", &host->max_cpus);
-	if (!host->max_cpus) {
-		dev_err(host->hba->dev, "%s: missing max-cpus DT.\n", __func__);
-		host->max_cpus = 8;
-	}
-}
-
-/*
  * ufs_qcom_parse_borken_ahit_workaround_flag - read broken-ahit-wa entry from DT
  */
 static void ufs_qcom_parse_broken_ahit_workaround_flag(struct ufs_qcom_host *host)
@@ -3814,8 +3215,6 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 
 	ufs_qcom_parse_wb(host);
 	ufs_qcom_parse_pbl_rst_workaround_flag(host);
-	ufs_qcom_parse_max_cpus(host);
-	ufs_qcom_parse_storage_boost_flag(host);
 	ufs_qcom_parse_broken_ahit_workaround_flag(host);
 	ufs_qcom_set_caps(hba);
 	ufs_qcom_advertise_quirks(hba);
@@ -3865,10 +3264,7 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 
 	ufs_qcom_save_host_ptr(hba);
 
-	ufs_qcom_populate_cluster_info(hba);
-	ufs_qcom_qos_init(hba);
 	ufs_qcom_ber_mon_init(hba);
-	ufs_qcom_storage_boost_param_init(hba);
 	host->ufs_ipc_log_ctx = ipc_log_context_create(UFS_QCOM_MAX_LOG_SZ,
 							"ufs-qcom", 0);
 	if (!host->ufs_ipc_log_ctx)
@@ -4103,7 +3499,6 @@ static int ufs_qcom_clk_scale_notify(struct ufs_hba *hba,
 			err = ufs_qcom_clk_scale_up_pre_change(hba);
 		} else {
 			err = ufs_qcom_clk_scale_down_pre_change(hba);
-			cancel_dwork_unvote_cpufreq(hba);
 		}
 		if (err)
 			ufshcd_uic_hibern8_exit(hba);
@@ -5498,111 +4893,6 @@ static ssize_t irq_affinity_support_show(struct device *dev,
 
 static DEVICE_ATTR_RW(irq_affinity_support);
 
-static ssize_t boost_min_threshold_store(struct device *dev,
-		struct device_attribute *attr,
-		const char *buf, size_t count)
-{
-	struct ufs_hba *hba = dev_get_drvdata(dev);
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-	u32 val;
-	int ret;
-
-	if (!capable(CAP_SYS_ADMIN))
-		return -EACCES;
-
-	ret = kstrtouint(buf, 0, &val);
-	if (ret) {
-		dev_err(hba->dev, "boost min thres load failed\n");
-		return -EINVAL;
-	}
-
-	if (val >= host->max_boost_thres)
-		return -EINVAL;
-
-	host->min_boost_thres = val;
-	return count;
-}
-
-static ssize_t boost_min_threshold_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	struct ufs_hba *hba = dev_get_drvdata(dev);
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-
-	return scnprintf(buf, PAGE_SIZE, "%u\n", host->min_boost_thres);
-}
-
-static DEVICE_ATTR_RW(boost_min_threshold);
-
-static ssize_t boost_max_threshold_store(struct device *dev,
-		struct device_attribute *attr,
-		const char *buf, size_t count)
-{
-	struct ufs_hba *hba = dev_get_drvdata(dev);
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-	u32 val;
-	int ret;
-
-	if (!capable(CAP_SYS_ADMIN))
-		return -EACCES;
-
-	ret = kstrtouint(buf, 0, &val);
-	if (ret) {
-		dev_err(hba->dev, "boost max thres load failed\n");
-		return -EINVAL;
-	}
-
-	if (val <= host->min_boost_thres)
-		return -EINVAL;
-
-	host->max_boost_thres = val;
-	return count;
-}
-
-static ssize_t boost_max_threshold_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	struct ufs_hba *hba = dev_get_drvdata(dev);
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-
-	return scnprintf(buf, PAGE_SIZE, "%u\n", host->max_boost_thres);
-}
-
-static DEVICE_ATTR_RW(boost_max_threshold);
-
-static ssize_t boost_monitor_timer_ms_store(struct device *dev,
-		struct device_attribute *attr,
-		const char *buf, size_t count)
-{
-	struct ufs_hba *hba = dev_get_drvdata(dev);
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-	int ret;
-	u32 val;
-
-	if (!capable(CAP_SYS_ADMIN))
-		return -EACCES;
-
-	ret = kstrtouint(buf, 0, &val);
-	if (ret) {
-		dev_err(hba->dev, "boost max thres store failed\n");
-		return -EINVAL;
-	}
-
-	host->boost_monitor_timer = val;
-	return count;
-}
-
-static ssize_t boost_monitor_timer_ms_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	struct ufs_hba *hba = dev_get_drvdata(dev);
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-
-	return scnprintf(buf, PAGE_SIZE, "%u\n", host->boost_monitor_timer);
-}
-
-static DEVICE_ATTR_RW(boost_monitor_timer_ms);
-
 static ssize_t cap_hs_gear_limit_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
@@ -5642,9 +4932,6 @@ static struct attribute *ufs_qcom_sysfs_attrs[] = {
 	&dev_attr_hibern8_count.attr,
 	&dev_attr_ber_th_exceeded.attr,
 	&dev_attr_irq_affinity_support.attr,
-	&dev_attr_boost_min_threshold.attr,
-	&dev_attr_boost_max_threshold.attr,
-	&dev_attr_boost_monitor_timer_ms.attr,
 	&dev_attr_cap_hs_gear_limit.attr,
 	NULL
 };
@@ -5683,8 +4970,6 @@ static void ufs_qcom_hook_send_command(void *param, struct ufs_hba *hba,
 	if (lrbp && lrbp->cmd && lrbp->cmd->cmnd[0]) {
 		struct request *rq = scsi_cmd_to_rq(lrbp->cmd);
 		int sz = rq ? blk_rq_sectors(rq) : 0;
-
-		ufs_qcom_qos(hba, lrbp->task_tag);
 
 		if (!is_mcq_enabled(hba)) {
 			ufs_qcom_log_str(host, "<,%x,%d,%x,%d\n",
@@ -6022,9 +5307,6 @@ static int ufs_qcom_remove(struct platform_device *pdev)
 {
 	struct ufs_hba *hba;
 	struct ufs_qcom_host *host;
-	struct ufs_qcom_qos_req *r;
-	struct qos_cpu_group *qcg;
-	int i;
 
 	if (!is_bootdevice_ufs) {
 		dev_info(&pdev->dev, "UFS is not boot dev.\n");
@@ -6034,14 +5316,6 @@ static int ufs_qcom_remove(struct platform_device *pdev)
 	hba =  platform_get_drvdata(pdev);
 	host = ufshcd_get_variant(hba);
 
-	if (host->ufs_qos) {
-		r = host->ufs_qos;
-		qcg = r->qcg;
-
-		pm_runtime_get_sync(&(pdev)->dev);
-		for (i = 0; i < r->num_groups; i++, qcg++)
-			remove_group_qos(qcg);
-	}
 	if (msm_minidump_enabled())
 		atomic_notifier_chain_unregister(&panic_notifier_list,
 				&host->ufs_qcom_panic_nb);
