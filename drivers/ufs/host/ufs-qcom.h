@@ -9,7 +9,6 @@
 #include <linux/reset-controller.h>
 #include <linux/reset.h>
 #include <linux/phy/phy.h>
-#include <linux/pm_qos.h>
 #include <linux/notifier.h>
 #include <linux/panic_notifier.h>
 #include <soc/qcom/ice.h>
@@ -311,30 +310,6 @@ struct ufs_qcom_testbus {
 
 struct gpio_desc;
 
-struct qos_cpu_group {
-	cpumask_t mask;
-	unsigned int *votes;
-	struct dev_pm_qos_request *qos_req;
-	bool voted;
-	struct work_struct vwork;
-	struct ufs_qcom_host *host;
-	unsigned int curr_vote;
-	bool perf_core;
-};
-
-struct ufs_qcom_qos_req {
-	struct qos_cpu_group *qcg;
-	unsigned int num_groups;
-	struct workqueue_struct *workq;
-};
-
-/* Check for QOS_POWER when added to DT */
-enum constraint {
-	QOS_PERF,
-	QOS_POWER,
-	QOS_MAX,
-};
-
 enum ufs_qcom_therm_lvl {
 	UFS_QCOM_LVL_NO_THERM, /* No thermal mitigation */
 	UFS_QCOM_LVL_AGGR_THERM, /* Aggressive thermal mitigation */
@@ -458,23 +433,6 @@ struct ufs_qcom_regs {
 	size_t len;
 };
 
-/**
- * struct cpu_freq_info - keep cpu cluster's info
- * @cpu: the cpu to bump up when requests on perf core exceeds the threshold
- * @min_cpu_scale_freq: the minimal frequency of the cpu
- * @max_cpu_scale_freq: the maximal frequency of the cpu
- * @default_cluster_mask : the deafault cluster mask
- * @available_cluster_mask: the available cluster mask
- */
-struct cpu_freq_info {
-	u32 first_cpu;
-	u32 last_cpu;
-	unsigned int min_cpu_scale_freq;
-	unsigned int max_cpu_scale_freq;
-	cpumask_t default_cluster_mask;
-	cpumask_t available_cluster_mask;
-};
-
 struct ufs_qcom_dev_params {
 	u32 pwm_rx_gear;	/* pwm rx gear to work in */
 	u32 pwm_tx_gear;	/* pwm tx gear to work in */
@@ -573,7 +531,6 @@ struct ufs_qcom_host {
 	bool is_phy_pwr_on;
 	/* Protect the usage of is_phy_pwr_on against racing */
 	struct mutex phy_mutex;
-	struct ufs_qcom_qos_req *ufs_qos;
 	struct ufs_qcom_thermal uqt;
 	/* FlashPVL entries */
 	bool err_occurred;
@@ -581,38 +538,19 @@ struct ufs_qcom_host {
 	atomic_t scale_up;
 	atomic_t clks_on;
 	unsigned long load_delay_ms;
-#define NUM_REQS_HIGH_THRESH 128
-#define NUM_REQS_LOW_THRESH 64
-	atomic_t num_reqs_threshold;
-	bool cur_freq_vote;
-	struct delayed_work fwork;
-	bool cpufreq_dis;
-	struct cpu_freq_info *cpu_info;
-	/* number of CPUs to bump up */
-	int num_cpus;
 	void *ufs_ipc_log_ctx;
 	bool dbg_en;
 	struct device_node *np;
 	int chosen_algo;
 	struct ufs_clk_info *ref_clki;
 	struct ufs_clk_info *core_unipro_clki;
-	atomic_t hi_pri_en;
 	atomic_t therm_mitigation;
-	cpumask_t perf_mask;
-	cpumask_t def_mask;
-	cpumask_t esi_mask;
-	u32 *esi_affinity_mask;
-	cpumask_t qos_perf_mask;
-	cpumask_t qos_non_perf_mask;
-	bool is_qultivate_support;
-#define MAX_NUM_CLUSTERS 4
 	bool disable_wb_support;
 	struct ufs_qcom_ber_hist ber_hist[UFS_QCOM_BER_MODE_MAX];
 	struct list_head regs_list_head;
 	bool ber_th_exceeded;
 	bool irq_affinity_support;
 	bool esi_enabled;
-	bool enforce_high_irq_cpus;
 	bool cap_hs_gear_limit;
 
 	bool bypass_pbl_rst_wa;
@@ -622,10 +560,6 @@ struct ufs_qcom_host {
 	bool broken_ahit_wa;
 	unsigned long active_cmds;
 	u32 hs_gear;
-	u32 max_cpus;
-	unsigned int boost_monitor_timer;
-	u32 min_boost_thres;
-	u32 max_boost_thres;
 };
 
 static inline u32
