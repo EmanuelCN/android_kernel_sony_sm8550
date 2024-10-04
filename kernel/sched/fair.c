@@ -1309,7 +1309,7 @@ static void update_curr(struct cfs_rq *cfs_rq)
 		if (skip_preempt)
 			return;
 
-		resched_curr(rq);
+		resched_curr_lazy(rq);
 		clear_buddies(cfs_rq, curr);
 	}
 }
@@ -5797,7 +5797,7 @@ entity_tick(struct cfs_rq *cfs_rq, struct sched_entity *curr, int queued)
 		if (skip_preempt)
 			return;
 
-		resched_curr(rq_of(cfs_rq));
+		resched_curr_lazy(rq_of(cfs_rq));
 		return;
 	}
 #endif
@@ -9007,7 +9007,7 @@ preempt:
 	if (ignore)
 		return;
 
-	resched_curr(rq);
+	resched_curr_lazy(rq);
 }
 
 static struct task_struct *pick_task_fair(struct rq *rq)
