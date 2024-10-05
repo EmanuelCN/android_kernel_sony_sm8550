@@ -1207,7 +1207,7 @@ static struct folio *new_folio(struct folio *src, unsigned long start)
 	gfp_t gfp = GFP_HIGHUSER_MOVABLE | __GFP_RETRY_MAYFAIL;
 
 	for_each_vma(vmi, vma) {
-		address = page_address_in_vma(&src->page, vma);
+		address = page_address_in_vma(src, &src->page, vma);
 		if (address != -EFAULT)
 			break;
 	}
