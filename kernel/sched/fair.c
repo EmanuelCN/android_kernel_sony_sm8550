@@ -2208,7 +2208,7 @@ static void pref_llc_running_dec(struct rq *rq, struct task_struct *p) {}
  */
 s64 update_curr_common(struct rq *rq)
 {
-	return update_se(rq, &rq->curr->se);
+	return update_se(rq, &rq->donor->se);
 }
 
 /*
@@ -2218,7 +2218,7 @@ static void update_curr(struct cfs_rq *cfs_rq)
 {
 	/*
 	 * Note: cfs_rq->curr corresponds to the task picked to
-	 * run (ie: rq->curr.se) which due to proxy-exec may
+	 * run (ie: rq->donor.se) which due to proxy-exec may
 	 * not necessarily be the actual task running
 	 * (rq->curr.se). This is easy to confuse!
 	 */
@@ -2273,7 +2273,7 @@ static void update_curr(struct cfs_rq *cfs_rq)
 
 static void update_curr_fair(struct rq *rq)
 {
-	struct sched_entity *se = &rq->curr->se;
+	struct sched_entity *se = &rq->donor->se;
 
 	for_each_sched_entity(se)
 		update_curr(cfs_rq_of(se));
@@ -7110,7 +7110,7 @@ static bool enqueue_throttled_task(struct task_struct *p)
 	 *  dequeue_task_fair(p)
 	 *  UNLOCK task_rq_lock
 	 *                          LOCK task_rq_lock
-	 *                          task_current(p) == true
+	 *                          task_current_donor(p) == true
 	 *                          task_on_rq_queued(p) == true
 	 *                          dequeue_task(p)
 	 *                          put_prev_task(p)
@@ -7129,7 +7129,7 @@ static bool enqueue_throttled_task(struct task_struct *p)
 	 * cfs_rq to derive rq and test if the task is current.
 	 */
 	if (throttled_hierarchy(cfs_rq) &&
-	    !task_current(rq_of(cfs_rq), p)) {
+	    !task_current_donor(rq_of(cfs_rq), p)) {
 		list_add(&p->throttle_node, &cfs_rq->throttled_limbo_list);
 		return true;
 	}
@@ -7322,7 +7322,7 @@ static bool throttle_cfs_rq(struct cfs_rq *cfs_rq)
 	 * throttled context at exit to userspace is still preserved.
 	 */
 	if (curr && curr->on_rq)
-		task_throttle_setup_work(rq->curr);
+		task_throttle_setup_work(rq->donor);
 
 	return true;
 }
@@ -8082,7 +8082,7 @@ static void hrtick_start_fair(struct rq *rq, struct task_struct *p)
 	 */
 	vdelta = se->deadline - se->vruntime;
 	if ((s64)vdelta < 0) {
-		if (task_current(rq, p))
+		if (task_current_donor(rq, p))
 			resched_curr(rq);
 		return;
 	}
@@ -8105,15 +8105,15 @@ static void hrtick_start_fair(struct rq *rq, struct task_struct *p)
  */
 static void hrtick_update(struct rq *rq)
 {
-	struct task_struct *curr = rq->curr;
+	struct task_struct *donor = rq->donor;
 
-	if (!hrtick_enabled_fair(rq) || curr->sched_class != &fair_sched_class)
+	if (!hrtick_enabled_fair(rq) || donor->sched_class != &fair_sched_class)
 		return;
 
 	if (hrtick_active(rq))
 		return;
 
-	hrtick_start_fair(rq, curr);
+	hrtick_start_fair(rq, donor);
 }
 #else /* !CONFIG_SCHED_HRTICK: */
 static inline void
@@ -10275,7 +10275,7 @@ preempt_sync(struct rq *rq, int wake_flags,
 static void wakeup_preempt_fair(struct rq *rq, struct task_struct *p, int wake_flags)
 {
 	enum preempt_wakeup_action preempt_action = PREEMPT_WAKEUP_PICK;
-	struct task_struct *donor = rq->curr;
+	struct task_struct *donor = rq->donor;
 	struct sched_entity *nse, *se = &donor->se, *pse = &p->se;
 	struct cfs_rq *cfs_rq = &rq->cfs;
 	int cse_is_idle, pse_is_idle;
@@ -15601,7 +15601,7 @@ prio_changed_fair(struct rq *rq, struct task_struct *p, u64 oldprio)
 	 * our priority decreased, or if we are not currently running on
 	 * this runqueue and our priority is higher than the current's
 	 */
-	if (task_current(rq, p)) {
+	if (task_current_donor(rq, p)) {
 		if (p->prio > oldprio)
 			resched_curr(rq);
 	} else {
@@ -15715,7 +15715,7 @@ static void switched_to_fair(struct rq *rq, struct task_struct *p)
 		 * kick off the schedule if running, otherwise just see
 		 * if we can still preempt the current task.
 		 */
-		if (task_current(rq, p))
+		if (task_current_donor(rq, p))
 			resched_curr(rq);
 		else
 			wakeup_preempt(rq, p, 0);
