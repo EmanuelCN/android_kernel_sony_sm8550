@@ -224,7 +224,7 @@ static inline
 struct folio *vma_alloc_zeroed_movable_folio(struct vm_area_struct *vma,
 				   unsigned long vaddr)
 {
-	return vma_alloc_folio(GFP_HIGHUSER_MOVABLE | __GFP_CMA | __GFP_ZERO, 0, vma, vaddr, false);
+	return vma_alloc_folio(GFP_HIGHUSER_MOVABLE | __GFP_CMA | __GFP_ZERO, 0, vma, vaddr);
 }
 #endif
 
