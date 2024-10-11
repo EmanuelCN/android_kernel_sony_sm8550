@@ -1860,12 +1860,7 @@ unsigned long shmem_allowable_huge_orders(struct inode *inode,
 	unsigned long vm_flags = vma ? vma->vm_flags : 0;
 	unsigned int global_orders;
 
-	if (vma && ((vm_flags & VM_NOHUGEPAGE) ||
-	    test_bit(MMF_DISABLE_THP, &vma->vm_mm->flags)))
-		return 0;
-
-	/* If the hardware/firmware marked hugepage support disabled. */
-	if (transparent_hugepage_flags & (1 << TRANSPARENT_HUGEPAGE_UNSUPPORTED))
+	if (thp_disabled_by_hw() || (vma && vma_thp_disabled(vma, vm_flags)))
 		return 0;
 
 	global_orders = shmem_huge_global_enabled(inode, index, write_end,
