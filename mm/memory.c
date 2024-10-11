@@ -4860,7 +4860,15 @@ static struct folio *alloc_anon_folio(struct vm_fault *vmf)
 				goto next;
 			}
 			folio_throttle_swaprate(folio, gfp);
-			clear_huge_page(&folio->page, vmf->address, 1 << order);
+			/*
+			 * When a folio is not zeroed during allocation
+			 * (__GFP_ZERO not used), clear_huge_page() is used
+			 * to make sure that the page corresponding to the
+			 * faulting address will be hot in the cache after
+			 * zeroing.
+			 */
+			if (!alloc_zeroed())
+				clear_huge_page(&folio->page, vmf->address, 1 << order);
 			return folio;
 		}
 next:
