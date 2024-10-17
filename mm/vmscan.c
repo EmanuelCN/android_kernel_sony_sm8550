@@ -883,8 +883,6 @@ static inline bool is_exec_file_folio(struct folio *folio,
 
 #ifdef CONFIG_LRU_GEN
 
-#define LRU_REFS_FLAGS	(BIT(PG_referenced) | BIT(PG_workingset))
-
 /*
  * Only used on a mapped page in the eviction (rmap walk) path, where promotion
  * needs to be done by taking the page off the LRU list and then adding it back
@@ -4338,8 +4336,10 @@ bool lru_gen_look_around(struct page_vma_mapped_walk *pvmw)
 		old_gen = folio_lru_gen(folio);
 		if (old_gen < 0)
 			folio_set_referenced(folio);
-		else if (old_gen != new_gen)
+		else if (old_gen != new_gen) {
+			folio_clear_lru_refs(folio);
 			folio_activate(folio);
+		}
 	}
 
 	arch_leave_lazy_mmu_mode();
@@ -4590,7 +4590,7 @@ bool isolate_folio(struct lruvec *lruvec, struct folio *folio, struct scan_contr
 
 	/* see the comment on MAX_NR_TIERS */
 	if (!folio_test_referenced(folio))
-		set_mask_bits(&folio->flags, LRU_REFS_MASK | LRU_REFS_FLAGS, 0);
+		folio_clear_lru_refs(folio);
 
 	/* for shrink_folio_list() */
 	folio_clear_reclaim(folio);
