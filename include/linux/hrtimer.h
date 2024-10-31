@@ -401,6 +401,8 @@ extern void hrtimer_setup_on_stack(struct hrtimer *timer,
 extern void hrtimer_init_sleeper_on_stack(struct hrtimer_sleeper *sl,
 					  clockid_t clock_id,
 					  enum hrtimer_mode mode);
+extern void hrtimer_setup_sleeper_on_stack(struct hrtimer_sleeper *sl, clockid_t clock_id,
+					   enum hrtimer_mode mode);
 
 extern void destroy_hrtimer_on_stack(struct hrtimer *timer);
 #else
@@ -421,6 +423,13 @@ static inline void hrtimer_setup_on_stack(struct hrtimer *timer,
 static inline void hrtimer_init_sleeper_on_stack(struct hrtimer_sleeper *sl,
 						 clockid_t clock_id,
 						 enum hrtimer_mode mode)
+{
+	hrtimer_init_sleeper(sl, clock_id, mode);
+}
+
+static inline void hrtimer_setup_sleeper_on_stack(struct hrtimer_sleeper *sl,
+						  clockid_t clock_id,
+						  enum hrtimer_mode mode)
 {
 	hrtimer_init_sleeper(sl, clock_id, mode);
 }
