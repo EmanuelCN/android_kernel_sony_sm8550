@@ -477,6 +477,28 @@ void abort_creds(struct cred *new)
 }
 EXPORT_SYMBOL(abort_creds);
 
+/*
+ * Override creds without bumping reference count. Caller must ensure
+ * reference remains valid or has taken reference. Almost always not the
+ * interface you want. Use override_creds()/revert_creds() instead.
+ */
+const struct cred *override_creds_light(const struct cred *override_cred)
+{
+	const struct cred *old = current->cred;
+
+	rcu_assign_pointer(current->cred, override_cred);
+	trace_android_rvh_override_creds(current, override_cred);
+	return old;
+}
+EXPORT_SYMBOL_NS(override_creds_light, ANDROID_GKI_VFS_EXPORT_ONLY);
+
+void revert_creds_light(const struct cred *revert_cred)
+{
+	rcu_assign_pointer(current->cred, revert_cred);
+	trace_android_rvh_revert_creds(current, revert_cred);
+}
+EXPORT_SYMBOL_NS(revert_creds_light, ANDROID_GKI_VFS_EXPORT_ONLY);
+
 /**
  * override_creds - Override the current process's subjective credentials
  * @new: The credentials to be assigned
@@ -486,7 +508,7 @@ EXPORT_SYMBOL(abort_creds);
  */
 const struct cred *override_creds(const struct cred *new)
 {
-	const struct cred *old = current->cred;
+	const struct cred *old;
 
 	kdebug("override_creds(%p{%ld})", new,
 	       atomic_long_read(&new->usage));
@@ -500,8 +522,7 @@ const struct cred *override_creds(const struct cred *new)
 	 * visible to other threads under RCU.
 	 */
 	get_new_cred((struct cred *)new);
-	rcu_assign_pointer(current->cred, new);
-	trace_android_rvh_override_creds(current, new);
+	old = override_creds_light(new);
 
 	kdebug("override_creds() = %p{%ld}", old,
 	       atomic_long_read(&old->usage));
@@ -523,8 +544,7 @@ void revert_creds(const struct cred *old)
 	kdebug("revert_creds(%p{%ld})", old,
 	       atomic_long_read(&old->usage));
 
-	rcu_assign_pointer(current->cred, old);
-	trace_android_rvh_revert_creds(current, old);
+	revert_creds_light(old);
 	put_cred(override);
 }
 EXPORT_SYMBOL_NS(revert_creds, ANDROID_GKI_VFS_EXPORT_ONLY);
