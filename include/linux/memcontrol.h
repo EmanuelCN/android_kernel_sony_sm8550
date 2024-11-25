@@ -1174,6 +1174,23 @@ static inline void memcg_memory_event_mm(struct mm_struct *mm,
 void split_page_memcg(struct page *head, unsigned int nr);
 void folio_copy_memcg(struct folio *folio);
 
+static inline u64 cgroup_id_from_mm(struct mm_struct *mm)
+{
+	struct mem_cgroup *memcg;
+	u64 id;
+
+	if (mem_cgroup_disabled())
+		return 0;
+
+	rcu_read_lock();
+	memcg = mem_cgroup_from_task(rcu_dereference(mm->owner));
+	if (!memcg)
+		memcg = root_mem_cgroup;
+	id = cgroup_id(memcg->css.cgroup);
+	rcu_read_unlock();
+	return id;
+}
+
 unsigned long mem_cgroup_soft_limit_reclaim(pg_data_t *pgdat, int order,
 						gfp_t gfp_mask,
 						unsigned long *total_scanned);
@@ -1618,6 +1635,11 @@ void count_memcg_event_mm(struct mm_struct *mm, enum vm_event_item idx)
 
 static inline void split_page_memcg(struct page *head, unsigned int nr)
 {
+}
+
+static inline u64 cgroup_id_from_mm(struct mm_struct *mm)
+{
+	return 0;
 }
 
 static inline void folio_copy_memcg(struct folio *folio)
