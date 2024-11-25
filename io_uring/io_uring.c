@@ -1919,7 +1919,7 @@ static inline int __io_issue_sqe(struct io_kiocb *req,
 
 	if (unlikely(req->flags & REQ_ISSUE_SLOW_FLAGS)) {
 		if ((req->flags & REQ_F_CREDS) && req->creds != current_cred())
-			creds = override_creds(req->creds);
+			creds = override_creds_light(get_new_cred(req->creds));
 		if (req->flags & REQ_F_ARM_LTIMEOUT)
 			link = __io_prep_linked_timeout(req);
 	}

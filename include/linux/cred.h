@@ -186,10 +186,12 @@ extern void revert_creds_light(const struct cred *revert_cred);
  * Get a reference on the specified set of new credentials.  The caller must
  * release the reference.
  */
-static inline struct cred *get_new_cred(struct cred *cred)
+static inline struct cred *get_new_cred(const struct cred *cred)
 {
-	atomic_long_inc(&cred->usage);
-	return cred;
+	struct cred *nonconst_cred = (struct cred *) cred;
+
+	atomic_long_inc(&nonconst_cred->usage);
+	return nonconst_cred;
 }
 
 /**

@@ -573,7 +573,7 @@ static int ovl_setup_cred_for_create(struct dentry *dentry, struct inode *inode,
 		put_cred(override_cred);
 		return err;
 	}
-	*hold_cred = override_creds(override_cred);
+	*hold_cred = override_creds_light(get_new_cred(override_cred));
 	put_cred(override_cred);
 
 	return 0;

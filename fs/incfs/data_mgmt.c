@@ -247,7 +247,7 @@ static struct data_file *handle_mapped_file(struct mount_info *mi,
 		.dentry = index_file_dentry
 	};
 
-	old_cred = override_creds(mi->mi_owner);
+	old_cred = override_creds_light(get_new_cred(mi->mi_owner));
 	bf = dentry_open(&path, O_RDWR | O_NOATIME | O_LARGEFILE,
 			 current_cred());
 	revert_creds(old_cred);
