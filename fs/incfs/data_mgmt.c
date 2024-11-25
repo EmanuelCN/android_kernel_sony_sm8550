@@ -250,7 +250,7 @@ static struct data_file *handle_mapped_file(struct mount_info *mi,
 	old_cred = override_creds(get_new_cred(mi->mi_owner));
 	bf = dentry_open(&path, O_RDWR | O_NOATIME | O_LARGEFILE,
 			 current_cred());
-	put_cred(revert_creds_light(old_cred));
+	put_cred(revert_creds(old_cred));
 
 	if (IS_ERR(bf)) {
 		result = ERR_CAST(bf);

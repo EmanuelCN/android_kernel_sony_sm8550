@@ -73,7 +73,7 @@ const struct cred *ovl_override_creds(struct super_block *sb)
 void ovl_revert_creds(struct super_block *sb, const struct cred *old_cred)
 {
 	if (old_cred)
-		put_cred(revert_creds_light(old_cred));
+		put_cred(revert_creds(old_cred));
 }
 
 

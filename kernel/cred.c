@@ -487,7 +487,7 @@ const struct cred *override_creds(const struct cred *override_cred)
 }
 EXPORT_SYMBOL_NS(override_creds, ANDROID_GKI_VFS_EXPORT_ONLY);
 
-const struct cred *revert_creds_light(const struct cred *revert_cred)
+const struct cred *revert_creds(const struct cred *revert_cred)
 {
 	const struct cred *override_cred = current->cred;
 
@@ -495,7 +495,7 @@ const struct cred *revert_creds_light(const struct cred *revert_cred)
 	trace_android_rvh_revert_creds(current, revert_cred);
 	return override_cred;
 }
-EXPORT_SYMBOL_NS(revert_creds_light, ANDROID_GKI_VFS_EXPORT_ONLY);
+EXPORT_SYMBOL_NS(revert_creds, ANDROID_GKI_VFS_EXPORT_ONLY);
 
 /**
  * cred_fscmp - Compare two credentials with respect to filesystem access.

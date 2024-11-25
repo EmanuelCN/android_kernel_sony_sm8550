@@ -784,7 +784,7 @@ static void handle_file_completed(struct file *f, struct data_file *df)
 out:
 	dput(incomplete_file_dentry);
 	kfree(file_id_str);
-	put_cred(revert_creds_light(old_cred));
+	put_cred(revert_creds(old_cred));
 }
 
 static long ioctl_fill_blocks(struct file *f, void __user *arg)
@@ -1506,7 +1506,7 @@ static int file_open(struct inode *inode, struct file *file)
 
 	old_cred = override_creds(get_new_cred(mi->mi_owner));
 	backing_file = dentry_open(&backing_path, flags, current_cred());
-	put_cred(revert_creds_light(old_cred));
+	put_cred(revert_creds(old_cred));
 	path_put(&backing_path);
 
 	if (IS_ERR(backing_file)) {

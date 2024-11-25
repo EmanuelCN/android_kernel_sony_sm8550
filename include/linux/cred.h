@@ -170,7 +170,7 @@ static inline bool cap_ambient_invariant_ok(const struct cred *cred)
 }
 
 extern const struct cred *override_creds(const struct cred *override_cred);
-extern const struct cred *revert_creds_light(const struct cred *revert_cred);
+extern const struct cred *revert_creds(const struct cred *revert_cred);
 
 /**
  * get_new_cred - Get a reference on a new set of credentials
