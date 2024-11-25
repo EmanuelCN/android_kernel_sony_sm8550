@@ -492,10 +492,13 @@ const struct cred *override_creds_light(const struct cred *override_cred)
 }
 EXPORT_SYMBOL_NS(override_creds_light, ANDROID_GKI_VFS_EXPORT_ONLY);
 
-void revert_creds_light(const struct cred *revert_cred)
+const struct cred *revert_creds_light(const struct cred *revert_cred)
 {
+	const struct cred *override_cred = current->cred;
+
 	rcu_assign_pointer(current->cred, revert_cred);
 	trace_android_rvh_revert_creds(current, revert_cred);
+	return override_cred;
 }
 EXPORT_SYMBOL_NS(revert_creds_light, ANDROID_GKI_VFS_EXPORT_ONLY);
 

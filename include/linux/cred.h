@@ -177,7 +177,7 @@ static inline bool cap_ambient_invariant_ok(const struct cred *cred)
  * interface you want. Use override_creds()/revert_creds() instead.
  */
 extern const struct cred *override_creds_light(const struct cred *override_cred);
-extern void revert_creds_light(const struct cred *revert_cred);
+extern const struct cred *revert_creds_light(const struct cred *revert_cred);
 
 /**
  * get_new_cred - Get a reference on a new set of credentials
