@@ -564,7 +564,7 @@ static void acct_write_process(struct bsd_acct_struct *acct)
 		file_end_write(file);
 	}
 
-	revert_creds(cred);
+	put_cred(revert_creds_light(cred));
 }
 
 static void do_acct_process(struct bsd_acct_struct *acct)
