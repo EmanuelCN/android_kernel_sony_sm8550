@@ -858,6 +858,10 @@ extern void prep_compound_page(struct page *page, unsigned int order);
 void post_alloc_hook(struct page *page, unsigned int order, gfp_t gfp_flags);
 extern int user_min_free_kbytes;
 
+struct page *__alloc_frozen_pages_noprof(gfp_t, unsigned int order, int nid,
+		nodemask_t *);
+#define __alloc_frozen_pages(...) \
+	__alloc_frozen_pages_noprof(__VA_ARGS__)
 void free_frozen_pages(struct page *page, unsigned int order);
 void free_unref_folios(struct folio_batch *fbatch);
 void free_unref_page_list(struct list_head *list);
