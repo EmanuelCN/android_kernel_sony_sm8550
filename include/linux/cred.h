@@ -169,7 +169,7 @@ static inline bool cap_ambient_invariant_ok(const struct cred *cred)
 					  cred->cap_inheritable));
 }
 
-extern const struct cred *override_creds_light(const struct cred *override_cred);
+extern const struct cred *override_creds(const struct cred *override_cred);
 extern const struct cred *revert_creds_light(const struct cred *revert_cred);
 
 /**

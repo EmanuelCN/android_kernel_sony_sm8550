@@ -67,7 +67,7 @@ const struct cred *ovl_override_creds(struct super_block *sb)
 
 	if (!ofs->config.override_creds)
 		return NULL;
-	return override_creds_light(get_new_cred(ofs->creator_cred));
+	return override_creds(get_new_cred(ofs->creator_cred));
 }
 
 void ovl_revert_creds(struct super_block *sb, const struct cred *old_cred)

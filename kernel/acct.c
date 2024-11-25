@@ -549,7 +549,7 @@ static void acct_write_process(struct bsd_acct_struct *acct)
 	acct_t *ac = &acct->ac;
 
 	/* Perform file operations on behalf of whoever enabled accounting */
-	cred = override_creds_light(get_new_cred(file->f_cred));
+	cred = override_creds(get_new_cred(file->f_cred));
 
 	/*
 	 * First check to see if there is enough free_space to continue

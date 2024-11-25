@@ -737,7 +737,7 @@ static void handle_file_completed(struct file *f, struct data_file *df)
 	struct mount_info *mi = df->df_mount_info;
 	char *file_id_str = NULL;
 	struct dentry *incomplete_file_dentry = NULL;
-	const struct cred *old_cred = override_creds_light(get_new_cred(mi->mi_owner));
+	const struct cred *old_cred = override_creds(get_new_cred(mi->mi_owner));
 	int error;
 
 	/* Truncate file to remove any preallocated space */
@@ -1504,7 +1504,7 @@ static int file_open(struct inode *inode, struct file *file)
 	if (!backing_path.dentry)
 		return -EBADF;
 
-	old_cred = override_creds_light(get_new_cred(mi->mi_owner));
+	old_cred = override_creds(get_new_cred(mi->mi_owner));
 	backing_file = dentry_open(&backing_path, flags, current_cred());
 	put_cred(revert_creds_light(old_cred));
 	path_put(&backing_path);
