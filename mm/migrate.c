@@ -2756,8 +2756,7 @@ static int numamigrate_isolate_folio(pg_data_t *pgdat, struct folio *folio)
  * node. Caller is expected to have an elevated reference count on
  * the folio that will be dropped by this function before returning.
  */
-int migrate_misplaced_folio(struct folio *folio, struct vm_area_struct *vma,
-			    int node)
+int migrate_misplaced_folio(struct folio *folio, int node)
 {
 	pg_data_t *pgdat = NODE_DATA(node);
 	int isolated;
