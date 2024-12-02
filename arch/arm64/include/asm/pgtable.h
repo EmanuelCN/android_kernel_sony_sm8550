@@ -807,7 +807,7 @@ static inline pmd_t *pud_pgtable(pud_t pud)
 	pr_err("%s:%d: bad pud %016llx.\n", __FILE__, __LINE__, pud_val(e))
 
 #define p4d_none(p4d)		(!p4d_val(p4d))
-#define p4d_bad(p4d)		(!(p4d_val(p4d) & 2))
+#define p4d_bad(p4d)		(!(p4d_val(p4d) & P4D_TABLE_BIT))
 #define p4d_present(p4d)	(p4d_val(p4d))
 
 static inline void set_p4d(p4d_t *p4dp, p4d_t p4d)
