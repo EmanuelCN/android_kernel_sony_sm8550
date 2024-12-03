@@ -34,6 +34,7 @@
 #include <linux/mmdebug.h>
 #include <linux/mmu_context.h>
 #include <linux/mutex.h>
+#include <linux/page_size_compat.h>
 #include <linux/pagemap.h>
 #include <linux/perf_event.h>
 #include <linux/personality.h>
