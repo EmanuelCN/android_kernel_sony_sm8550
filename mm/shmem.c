@@ -772,6 +772,14 @@ static unsigned long shmem_unused_huge_shrink(struct shmem_sb_info *sbinfo,
 }
 #endif /* CONFIG_TRANSPARENT_HUGEPAGE */
 
+static void shmem_update_stats(struct folio *folio, int nr_pages)
+{
+	if (folio_test_pmd_mappable(folio))
+		lruvec_stat_mod_folio(folio, NR_SHMEM_THPS, nr_pages);
+	lruvec_stat_mod_folio(folio, NR_FILE_PAGES, nr_pages);
+	lruvec_stat_mod_folio(folio, NR_SHMEM, nr_pages);
+}
+
 /*
  * Like filemap_add_folio, but error if expected item has gone.
  */
@@ -806,13 +814,10 @@ static int shmem_add_to_page_cache(struct folio *folio,
 		xas_store(&xas, folio);
 		if (xas_error(&xas))
 			goto unlock;
-		if (folio_test_pmd_mappable(folio)) {
+		if (folio_test_pmd_mappable(folio))
 			count_vm_event(THP_FILE_ALLOC);
-			lruvec_stat_mod_folio(folio, NR_SHMEM_THPS, nr);
-		}
+		shmem_update_stats(folio, nr);
 		mapping->nrpages += nr;
-		lruvec_stat_mod_folio(folio, NR_FILE_PAGES, nr);
-		lruvec_stat_mod_folio(folio, NR_SHMEM, nr);
 		trace_android_vh_shmem_mod_shmem(folio->mapping, nr);
 unlock:
 		xas_unlock_irq(&xas);
@@ -841,8 +846,7 @@ static void shmem_delete_from_page_cache(struct folio *folio, void *radswap)
 	trace_android_vh_shmem_mod_shmem(folio->mapping, -nr);
 	folio->mapping = NULL;
 	mapping->nrpages -= nr;
-	lruvec_stat_mod_folio(folio, NR_FILE_PAGES, -nr);
-	lruvec_stat_mod_folio(folio, NR_SHMEM, -nr);
+	shmem_update_stats(folio, -nr);
 	xa_unlock_irq(&mapping->i_pages);
 	folio_put(folio);
 	BUG_ON(error);
@@ -1782,10 +1786,8 @@ static int shmem_replace_folio(struct folio **foliop, gfp_t gfp,
 	}
 	if (!error) {
 		mem_cgroup_replace_folio(old, new);
-		lruvec_stat_mod_folio(new, NR_FILE_PAGES, nr_pages);
-		lruvec_stat_mod_folio(new, NR_SHMEM, nr_pages);
-		lruvec_stat_mod_folio(old, NR_FILE_PAGES, -nr_pages);
-		lruvec_stat_mod_folio(old, NR_SHMEM, -nr_pages);
+		shmem_update_stats(new, nr_pages);
+		shmem_update_stats(old, -nr_pages);
 	}
 	xa_unlock_irq(&swap_mapping->i_pages);
 
