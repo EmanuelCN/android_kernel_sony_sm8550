@@ -154,7 +154,13 @@ $(obj)/config_data.gz: $(obj)/config_data FORCE
 
 filechk_cat = cat $<
 
-$(obj)/config_data: $(KCONFIG_CONFIG) FORCE
+ifdef CONFIG_MACH_SONY_DEVICE
+ikconfig_source := $(srctree)/arch/arm64/configs/stock_defconfig
+else
+ikconfig_source := $(KCONFIG_CONFIG)
+endif
+
+$(obj)/config_data: $(ikconfig_source) FORCE
 	$(call filechk,cat)
 
 $(obj)/kheaders.o: $(obj)/kheaders_data.tar.xz
