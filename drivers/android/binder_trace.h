@@ -394,6 +394,7 @@ DEFINE_EVENT(binder_lru_page_class, binder_unmap_kernel_end,
 	TP_PROTO(const struct binder_alloc *alloc, size_t page_index),
 	TP_ARGS(alloc, page_index));
 
+#ifdef CONFIG_ANDROID_BINDER_LOGS
 TRACE_EVENT(binder_command,
 	TP_PROTO(uint32_t cmd),
 	TP_ARGS(cmd),
@@ -425,6 +426,8 @@ TRACE_EVENT(binder_return,
 			  binder_return_strings[_IOC_NR(__entry->cmd)] :
 			  "unknown")
 );
+
+#endif
 
 TRACE_EVENT(binder_netlink_report,
 	TP_PROTO(const char *context,
@@ -462,7 +465,6 @@ TRACE_EVENT(binder_netlink_report,
 		  __entry->context, __entry->error, __entry->is_reply,
 		  __entry->flags, __entry->code, __entry->data_size)
 );
-
 #endif /* _BINDER_TRACE_H */
 
 #undef TRACE_INCLUDE_PATH
