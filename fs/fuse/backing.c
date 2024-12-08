@@ -1357,8 +1357,29 @@ int fuse_revalidate_backing(struct dentry *entry, unsigned int flags)
 	}
 	spin_unlock(&backing_entry->d_lock);
 
-	if (unlikely(backing_entry->d_flags & DCACHE_OP_REVALIDATE))
-		return backing_entry->d_op->d_revalidate(backing_entry, flags);
+	if (unlikely(backing_entry->d_flags & DCACHE_OP_REVALIDATE)) {
+		struct dentry *parent;
+		struct inode *dir;
+		struct name_snapshot n;
+		int ret;
+
+		if (flags & LOOKUP_RCU) {
+			parent = READ_ONCE(backing_entry->d_parent);
+			dir = d_inode_rcu(parent);
+			if (!dir)
+				return -ECHILD;
+		} else {
+			parent = dget_parent(backing_entry);
+			dir = d_inode(parent);
+		}
+		take_dentry_name_snapshot(&n, backing_entry);
+		ret = backing_entry->d_op->d_revalidate(dir, &n.name,
+							backing_entry, flags);
+		release_dentry_name_snapshot(&n);
+		if (!(flags & LOOKUP_RCU))
+			dput(parent);
+		return ret;
+	}
 	return 1;
 }
 

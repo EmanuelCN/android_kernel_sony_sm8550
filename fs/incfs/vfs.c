@@ -31,7 +31,8 @@
 
 static int incfs_remount_fs(struct super_block *sb, int *flags, char *data);
 
-static int dentry_revalidate(struct dentry *dentry, unsigned int flags);
+static int dentry_revalidate(struct inode *dir, const struct qstr *name,
+		struct dentry *dentry, unsigned int flags);
 static void dentry_release(struct dentry *d);
 
 static int iterate_incfs_dir(struct file *file, struct dir_context *ctx);
@@ -1577,7 +1578,8 @@ static int file_release(struct inode *inode, struct file *file)
 	return 0;
 }
 
-static int dentry_revalidate(struct dentry *d, unsigned int flags)
+static int dentry_revalidate(struct inode *dir, const struct qstr *name,
+			     struct dentry *d, unsigned int flags)
 {
 	struct path backing_path = {};
 	struct inode_info *info = get_incfs_node(d_inode(d));
@@ -1603,8 +1605,16 @@ static int dentry_revalidate(struct dentry *d, unsigned int flags)
 	}
 
 	if (backing_dentry->d_flags & DCACHE_OP_REVALIDATE) {
-		result = backing_dentry->d_op->d_revalidate(backing_dentry,
-				flags);
+		struct inode_info *dir_info = get_incfs_node(dir);
+		struct inode *backing_dir = dir_info ? dir_info->n_backing_inode : NULL;
+		struct name_snapshot n;
+
+		if (!backing_dir)
+			goto out;
+		take_dentry_name_snapshot(&n, backing_dentry);
+		result = backing_dentry->d_op->d_revalidate(backing_dir,
+			&n.name, backing_dentry, flags);
+		release_dentry_name_snapshot(&n);
 	} else
 		result = 1;
 
