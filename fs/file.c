@@ -23,6 +23,7 @@
 #include <linux/dma-buf.h>
 #include <linux/file_ref.h>
 #include <net/sock.h>
+#include <linux/init_task.h>
 
 #include "internal.h"
 
