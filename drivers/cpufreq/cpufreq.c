@@ -788,6 +788,9 @@ static ssize_t store_##file_name					\
 	unsigned long val;						\
 	int ret;							\
 									\
+	if (&policy->object == &policy->min)				\
+		return count;						\
+									\
 	ret = kstrtoul(buf, 0, &val);					\
 	if (ret)							\
 		return ret;						\
