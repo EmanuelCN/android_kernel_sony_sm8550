@@ -141,6 +141,7 @@ static inline bool kgid_has_mapping(struct user_namespace *ns, kgid_t gid)
 
 u32 map_id_down(struct uid_gid_map *map, u32 id);
 u32 map_id_up(struct uid_gid_map *map, u32 id);
+u32 map_id_range_up(struct uid_gid_map *map, u32 id, u32 count);
 
 #else
 
@@ -191,6 +192,11 @@ static inline bool kgid_has_mapping(struct user_namespace *ns, kgid_t gid)
 }
 
 static inline u32 map_id_down(struct uid_gid_map *map, u32 id)
+{
+	return id;
+}
+
+static inline u32 map_id_range_up(struct uid_gid_map *map, u32 id, u32 count)
 {
 	return id;
 }
