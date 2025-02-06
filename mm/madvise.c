@@ -1727,20 +1727,41 @@ static ssize_t vector_madvise(struct mm_struct *mm, struct iov_iter *iter,
 	ssize_t ret = 0;
 	size_t total_len;
 	bool return_error = false;
+	struct madvise_behavior madv_behavior = {.behavior = behavior};
 
 	total_len = iov_iter_count(iter);
 	trace_android_vh_process_madvise_begin(task, behavior);
 
+	ret = madvise_lock(mm, &madv_behavior);
+	if (ret)
+		return ret;
+
 	while (iov_iter_count(iter)) {
+		unsigned long start = (unsigned long)iter_iov_addr(iter);
+		size_t len_in = iter_iov_len(iter);
+		size_t len;
+
 		trace_android_vh_process_madvise_iter(task, behavior, &ret);
 		if (ret < 0)
 			break;
-		ret = do_madvise(mm, (unsigned long)iter_iov_addr(iter),
-				 iter_iov_len(iter), behavior);
+
+		if (!is_valid_madvise(start, len_in, behavior)) {
+			ret = -EINVAL;
+			break;
+		}
+
+		len = __PAGE_ALIGN(len_in);
+		if (start + len == start)
+			ret = 0;
+		else
+			ret = madvise_do_behavior(mm, start, len_in, len,
+					&madv_behavior);
 		if (ret < 0)
 			break;
 		iov_iter_advance(iter, iter_iov_len(iter));
 	}
+	madvise_unlock(mm, &madv_behavior);
+
 	trace_android_vh_process_madvise_return_error(behavior, ret, &return_error);
 	if (return_error)
 		return ret;
