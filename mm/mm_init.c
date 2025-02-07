@@ -580,7 +580,7 @@ static void __init find_virt_zones(void)
 		if (percentage_of(i))
 			nr_pages_of(i) = totalpages * percentage_of(i) / 100;
 
-		nr_pages_of(i) = roundup(nr_pages_of(i), MAX_ORDER_NR_PAGES);
+		nr_pages_of(i) = round_up(nr_pages_of(i), MAX_ORDER_NR_PAGES);
 		occupied += nr_pages_of(i);
 	}
 
@@ -624,7 +624,7 @@ out2:
 		get_pfn_range_for_nid(nid, &start_pfn, &end_pfn);
 
 		for (i = LAST_PHYS_ZONE + 1; i <= LAST_VIRT_ZONE; i++) {
-			pfn_of(i, nid) = roundup(pfn_of(i, nid), MAX_ORDER_NR_PAGES);
+			pfn_of(i, nid) = round_up(pfn_of(i, nid), MAX_ORDER_NR_PAGES);
 
 			if (pfn_of(i, nid) <= prev_virt_zone_pfn || pfn_of(i, nid) >= end_pfn)
 				pfn_of(i, nid) = 0;
