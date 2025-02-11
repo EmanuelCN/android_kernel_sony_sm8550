@@ -617,7 +617,7 @@ static void __init find_virt_zones(void)
 	}
 out2:
 	/* Align starts of virtual zones on all nids to MAX_ORDER_NR_PAGES */
-	for (nid = 0; nid < MAX_NUMNODES; nid++) {
+	for_each_node_state(nid, N_MEMORY) {
 		unsigned long start_pfn, end_pfn;
 		unsigned long prev_virt_zone_pfn = 0;
 
