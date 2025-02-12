@@ -58,7 +58,7 @@ static long incfs_compat_ioctl(struct file *file, unsigned int cmd,
 			 unsigned long arg);
 #endif
 
-static struct inode *alloc_inode(struct super_block *sb);
+static struct inode *incfs_alloc_inode(struct super_block *sb);
 static void free_inode(struct inode *inode);
 static void evict_inode(struct inode *inode);
 
@@ -79,7 +79,7 @@ static int show_options(struct seq_file *, struct dentry *);
 static const struct super_operations incfs_super_ops = {
 	.statfs = simple_statfs,
 	.remount_fs = incfs_remount_fs,
-	.alloc_inode	= alloc_inode,
+	.alloc_inode	= incfs_alloc_inode,
 	.destroy_inode	= free_inode,
 	.evict_inode = evict_inode,
 	.show_options = show_options
@@ -1633,7 +1633,7 @@ static void dentry_release(struct dentry *d)
 	d->d_fsdata = NULL;
 }
 
-static struct inode *alloc_inode(struct super_block *sb)
+static struct inode *incfs_alloc_inode(struct super_block *sb)
 {
 	struct inode_info *node = kzalloc(sizeof(*node), GFP_NOFS);
 
