@@ -1127,3 +1127,11 @@ magic.
 
 ** mandatory **
 invalidate_inodes() is gone use evict_inodes() instead.
+
+---
+
+** recommended**
+
+kern_path_locked() and user_path_locked() no longer return a negative
+dentry so this doesn't need to be checked.  If the name cannot be found,
+ERR_PTR(-ENOENT) is returned.
