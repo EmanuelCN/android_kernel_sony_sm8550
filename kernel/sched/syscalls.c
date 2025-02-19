@@ -387,7 +387,7 @@ static int uclamp_validate(struct task_struct *p,
 	 * unconditionally holds the cpus_read_lock() which might_sleep().
 	 */
 	if (user)
-		static_branch_enable(&sched_uclamp_used);
+		sched_uclamp_enable();
 
 	return 0;
 }
