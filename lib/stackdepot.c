@@ -363,8 +363,11 @@ depot_stack_handle_t __stack_depot_save(unsigned long *entries,
 	union handle_parts retval = { .handle = 0 };
 	struct page *page = NULL;
 	void *prealloc = NULL;
+	bool allow_spin = gfpflags_allow_spinning(alloc_flags);
 	unsigned long flags;
 	u32 hash;
+
+	can_alloc = can_alloc && allow_spin;
 
 	/*
 	 * If this stack trace is from an interrupt, including anything before
@@ -412,7 +415,14 @@ depot_stack_handle_t __stack_depot_save(unsigned long *entries,
 			prealloc = page_address(page);
 	}
 
-	raw_spin_lock_irqsave(&pool_lock, flags);
+	if (!allow_spin) {
+		WARN_ON_ONCE(can_alloc);
+		/* Best effort; bail if we fail to take the lock. */
+		if (!raw_spin_trylock_irqsave(&pool_lock, flags))
+			goto exit;
+	} else {
+		raw_spin_lock_irqsave(&pool_lock, flags);
+	}
 
 	found = find_stack(*bucket, entries, nr_entries, hash);
 	if (!found) {
