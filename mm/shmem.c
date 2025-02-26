@@ -1616,7 +1616,7 @@ int shmem_writeout(struct swap_io_ctx *ctx, struct folio *folio,
 	int nr_pages, ret;
 	bool split = false;
 
-	if (WARN_ON_ONCE((info->flags & VM_LOCKED) || sbinfo->noswap))
+	if ((info->flags & VM_LOCKED) || sbinfo->noswap)
 		goto redirty;
 
 	if (!total_swap_pages)
