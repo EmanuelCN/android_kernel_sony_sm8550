@@ -474,7 +474,6 @@ static struct dentry *open_or_create_special_dir(struct dentry *backing_dir,
 {
 	struct dentry *index_dentry;
 	struct inode *backing_inode = d_inode(backing_dir);
-	int err = 0;
 
 	index_dentry = incfs_lookup_dentry(backing_dir, name);
 	if (!index_dentry) {
@@ -489,13 +488,13 @@ static struct dentry *open_or_create_special_dir(struct dentry *backing_dir,
 
 	/* Index needs to be created. */
 	inode_lock_nested(backing_inode, I_MUTEX_PARENT);
-	err = vfs_mkdir(&nop_mnt_idmap, backing_inode, index_dentry, 0777);
+	/* vfs_mkdir() consumes index_dentry on error */
+	index_dentry = vfs_mkdir(&nop_mnt_idmap, backing_inode, index_dentry,
+				 0777);
 	inode_unlock(backing_inode);
 
-	if (err) {
-		dput(index_dentry);
-		return ERR_PTR(err);
-	}
+	if (IS_ERR(index_dentry))
+		return index_dentry;
 
 	if (!d_really_is_positive(index_dentry) ||
 		unlikely(d_unhashed(index_dentry))) {
@@ -1129,9 +1128,18 @@ static struct dentry *dir_mkdir(struct mnt_idmap *idmap, struct inode *dir, stru
 		goto out;
 	}
 	inode_lock_nested(dir_node->n_backing_inode, I_MUTEX_PARENT);
-	err = vfs_mkdir(idmap, dir_node->n_backing_inode, backing_dentry, mode | 0222);
+	/*
+	 * vfs_mkdir() consumes the backing_path reference to backing_dentry: on
+	 * error it is dropped, otherwise the returned dentry replaces it.
+	 */
+	backing_dentry = vfs_mkdir(idmap, dir_node->n_backing_inode,
+				   backing_dentry, mode | 0222);
 	inode_unlock(dir_node->n_backing_inode);
-	if (!err) {
+	if (IS_ERR(backing_dentry)) {
+		err = PTR_ERR(backing_dentry);
+		backing_path.dentry = NULL;
+	} else {
+		backing_path.dentry = backing_dentry;
 		struct inode *inode = NULL;
 
 		if (d_really_is_negative(backing_dentry) ||

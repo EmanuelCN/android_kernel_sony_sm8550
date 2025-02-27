@@ -1529,9 +1529,14 @@ int fuse_mkdir_backing(
 	mode = fmi->mode;
 	if (!IS_POSIXACL(dir_backing_inode))
 		mode &= ~fmi->umask;
-	err = vfs_mkdir(&nop_mnt_idmap, dir_backing_inode, backing_path.dentry, mode);
-	if (err)
+	/* vfs_mkdir() consumes the backing_path dentry reference */
+	backing_path.dentry = vfs_mkdir(&nop_mnt_idmap, dir_backing_inode,
+					backing_path.dentry, mode);
+	if (IS_ERR(backing_path.dentry)) {
+		err = PTR_ERR(backing_path.dentry);
+		backing_path.dentry = NULL;
 		goto out;
+	}
 	if (d_really_is_negative(backing_path.dentry) ||
 		unlikely(d_unhashed(backing_path.dentry))) {
 		struct dentry *d = lookup_one_len(entry->d_name.name,
