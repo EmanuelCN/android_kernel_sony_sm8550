@@ -214,15 +214,15 @@ static int ntfs_symlink(struct mnt_idmap *idmap, struct inode *dir,
 /*
  * ntfs_mkdir- inode_operations::mkdir
  */
-static int ntfs_mkdir(struct mnt_idmap *idmap, struct inode *dir,
-		      struct dentry *dentry, umode_t mode)
+static struct dentry *ntfs_mkdir(struct mnt_idmap *idmap, struct inode *dir,
+				 struct dentry *dentry, umode_t mode)
 {
 	struct inode *inode;
 
 	inode = ntfs_create_inode(idmap, dir, dentry, NULL, S_IFDIR | mode, 0,
 				  NULL, 0, NULL);
 
-	return IS_ERR(inode) ? PTR_ERR(inode) : 0;
+	return IS_ERR(inode) ? ERR_CAST(inode) : NULL;
 }
 
 /*
