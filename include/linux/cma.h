@@ -71,6 +71,7 @@ static inline unsigned long cma_get_first_virtzone_base(int nid)
 #ifdef CONFIG_CMA
 struct folio *cma_alloc_folio(struct cma *cma, int order, gfp_t gfp);
 bool cma_free_folio(struct cma *cma, const struct folio *folio);
+bool cma_validate_zones(struct cma *cma);
 #else
 static inline struct folio *cma_alloc_folio(struct cma *cma, int order, gfp_t gfp)
 {
@@ -78,6 +79,10 @@ static inline struct folio *cma_alloc_folio(struct cma *cma, int order, gfp_t gf
 }
 
 static inline bool cma_free_folio(struct cma *cma, const struct folio *folio)
+{
+	return false;
+}
+static inline bool cma_validate_zones(struct cma *cma)
 {
 	return false;
 }
