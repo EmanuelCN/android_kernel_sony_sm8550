@@ -479,9 +479,8 @@ EXPORT_SYMBOL(abort_creds);
 
 const struct cred *override_creds(const struct cred *override_cred)
 {
-	const struct cred *old = current->cred;
+	const struct cred *old = rcu_replace_pointer(current->cred, override_cred, 1);
 
-	rcu_assign_pointer(current->cred, override_cred);
 	trace_android_rvh_override_creds(current, override_cred);
 	return old;
 }
@@ -489,9 +488,8 @@ EXPORT_SYMBOL_NS(override_creds, ANDROID_GKI_VFS_EXPORT_ONLY);
 
 const struct cred *revert_creds(const struct cred *revert_cred)
 {
-	const struct cred *override_cred = current->cred;
+	const struct cred *override_cred = rcu_replace_pointer(current->cred, revert_cred, 1);
 
-	rcu_assign_pointer(current->cred, revert_cred);
 	trace_android_rvh_revert_creds(current, revert_cred);
 	return override_cred;
 }
