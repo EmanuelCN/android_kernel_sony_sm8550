@@ -965,9 +965,9 @@ static bool folio_referenced_one(struct folio *folio,
 		 * swap-out followed by an immediate unmap.
 		 */
 		if ((!atomic_read(&vma->vm_mm->mm_users) ||
-			check_stable_address_space(vma->vm_mm)) &&
-			folio_test_anon(folio) && folio_test_swapbacked(folio) &&
-			!folio_likely_mapped_shared(folio)) {
+		    check_stable_address_space(vma->vm_mm)) &&
+		    folio_test_anon(folio) && folio_test_swapbacked(folio) &&
+		    !folio_maybe_mapped_shared(folio)) {
 			pra->referenced = -1;
 			page_vma_mapped_walk_done(&pvmw);
 			return false;

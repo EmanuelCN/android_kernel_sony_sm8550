@@ -604,11 +604,11 @@ static int queue_folios_hugetlb(pte_t *pte, unsigned long hmask,
 	 * With MPOL_MF_MOVE, we try to migrate only unshared folios. If it
 	 * is shared it is likely not worth migrating.
 	 *
-	 * See folio_likely_mapped_shared() on possible imprecision when we
+	 * See folio_maybe_mapped_shared() on possible imprecision when we
 	 * cannot easily detect if a folio is shared.
 	 */
 	if (flags & (MPOL_MF_MOVE_ALL) ||
-	    (flags & MPOL_MF_MOVE && !folio_likely_mapped_shared(folio) &&
+	    (flags & MPOL_MF_MOVE && !folio_maybe_mapped_shared(folio) &&
 	     !hugetlb_pmd_shared(pte))) {
 		if (!folio_isolate_hugetlb(folio, qp->pagelist) &&
 			(flags & MPOL_MF_STRICT))
@@ -999,10 +999,10 @@ static int migrate_folio_add(struct folio *folio, struct list_head *foliolist,
 	 * We try to migrate only unshared folios. If it is shared it
 	 * is likely not worth migrating.
 	 *
-	 * See folio_likely_mapped_shared() on possible imprecision when we
+	 * See folio_maybe_mapped_shared() on possible imprecision when we
 	 * cannot easily detect if a folio is shared.
 	 */
-	if ((flags & MPOL_MF_MOVE_ALL) || !folio_likely_mapped_shared(folio)) {
+	if ((flags & MPOL_MF_MOVE_ALL) || !folio_maybe_mapped_shared(folio)) {
 		if (folio_isolate_lru(folio)) {
 			list_add_tail(&folio->lru, foliolist);
 			node_stat_mod_folio(folio,
