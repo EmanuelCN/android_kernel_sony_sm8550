@@ -1067,18 +1067,19 @@ static int zswap_writeback_entry(struct zswap_entry *entry,
 {
 	swp_entry_t swpentry = entry->swpentry;
 	struct page *page;
-	struct scatterlist input, output;
+	struct scatterlist input[2], output;
 	struct crypto_acomp_ctx *acomp_ctx;
 	struct zpool *pool = zswap_find_zpool(entry);
+	bool sg_read = zpool_has_sg_read(pool);
 	bool page_was_allocated;
-	u8 *src, *tmp = NULL;
+	u8 *tmp = NULL;
 	unsigned int dlen;
 	int ret;
 	struct writeback_control wbc = {
 		.sync_mode = WB_SYNC_NONE,
 	};
 
-	if (!zpool_can_sleep_mapped(pool)) {
+	if (!sg_read && !zpool_can_sleep_mapped(pool)) {
 		tmp = kmalloc(PAGE_SIZE, GFP_KERNEL);
 		if (!tmp)
 			return -ENOMEM;
@@ -1121,25 +1122,33 @@ static int zswap_writeback_entry(struct zswap_entry *entry,
 	acomp_ctx = raw_cpu_ptr(entry->pool->acomp_ctx);
 	dlen = PAGE_SIZE;
 
-	src = zpool_map_handle(pool, entry->handle, ZPOOL_MM_RO);
-	if (!zpool_can_sleep_mapped(pool)) {
-		memcpy(tmp, src, entry->length);
-		src = tmp;
-		zpool_unmap_handle(pool, entry->handle);
+	if (!sg_read) {
+		u8 *src;
+
+		if (tmp) {
+			zpool_obj_read_copy(pool, entry->handle, tmp, entry->length);
+			src = tmp;
+		} else {
+			src = zpool_map_handle(pool, entry->handle, ZPOOL_MM_RO);
+		}
+		sg_init_one(input, src, entry->length);
 	}
 
 	mutex_lock(acomp_ctx->mutex);
-	sg_init_one(&input, src, entry->length);
+	if (sg_read)
+		zpool_obj_read_sg_begin(pool, entry->handle, input, entry->length);
 	sg_init_table(&output, 1);
 	sg_set_page(&output, page, PAGE_SIZE, 0);
-	acomp_request_set_params(acomp_ctx->req, &input, &output, entry->length, dlen);
+	acomp_request_set_params(acomp_ctx->req, input, &output, entry->length, dlen);
 	ret = crypto_wait_req(crypto_acomp_decompress(acomp_ctx->req), &acomp_ctx->wait);
 	dlen = acomp_ctx->req->dlen;
+	if (sg_read)
+		zpool_obj_read_sg_end(pool, entry->handle);
 	mutex_unlock(acomp_ctx->mutex);
 
-	if (!zpool_can_sleep_mapped(pool))
+	if (tmp)
 		kfree(tmp);
-	else
+	else if (!sg_read)
 		zpool_unmap_handle(pool, entry->handle);
 
 	BUG_ON(ret);
@@ -1215,7 +1224,6 @@ bool zswap_store(struct folio *folio)
 	struct zpool *zpool;
 	unsigned int dlen = PAGE_SIZE;
 	unsigned long handle, value;
-	char *buf;
 	u8 *src, *dst;
 	gfp_t gfp;
 	int ret;
@@ -1341,9 +1349,7 @@ bool zswap_store(struct folio *folio)
 		zswap_reject_alloc_fail++;
 		goto put_dstmem;
 	}
-	buf = zpool_map_handle(zpool, handle, ZPOOL_MM_WO);
-	memcpy(buf, dst, dlen);
-	zpool_unmap_handle(zpool, handle);
+	zpool_obj_write(zpool, handle, dst, dlen);
 	mutex_unlock(acomp_ctx->mutex);
 
 	/* populate entry */
@@ -1411,9 +1417,10 @@ bool zswap_load(struct folio *folio)
 	struct page *page = &folio->page;
 	struct zswap_tree *tree = zswap_trees[type];
 	struct zswap_entry *entry;
-	struct scatterlist input, output;
+	struct scatterlist input[2], output;
 	struct crypto_acomp_ctx *acomp_ctx;
-	u8 *src, *dst, *tmp;
+	u8 *dst, *tmp = NULL;
+	bool sg_read;
 	struct zpool *zpool;
 	unsigned int dlen;
 	bool ret;
@@ -1441,7 +1448,8 @@ bool zswap_load(struct folio *folio)
 	}
 
 	zpool = zswap_find_zpool(entry);
-	if (!zpool_can_sleep_mapped(zpool)) {
+	sg_read = zpool_has_sg_read(zpool);
+	if (!sg_read && !zpool_can_sleep_mapped(zpool)) {
 		tmp = kmalloc(entry->length, GFP_KERNEL);
 		if (!tmp) {
 			ret = false;
@@ -1451,25 +1459,32 @@ bool zswap_load(struct folio *folio)
 
 	/* decompress */
 	dlen = PAGE_SIZE;
-	src = zpool_map_handle(zpool, entry->handle, ZPOOL_MM_RO);
+	if (!sg_read) {
+		u8 *src;
 
-	if (!zpool_can_sleep_mapped(zpool)) {
-		memcpy(tmp, src, entry->length);
-		src = tmp;
-		zpool_unmap_handle(zpool, entry->handle);
+		if (tmp) {
+			zpool_obj_read_copy(zpool, entry->handle, tmp, entry->length);
+			src = tmp;
+		} else {
+			src = zpool_map_handle(zpool, entry->handle, ZPOOL_MM_RO);
+		}
+		sg_init_one(input, src, entry->length);
 	}
 
 	acomp_ctx = raw_cpu_ptr(entry->pool->acomp_ctx);
 	mutex_lock(acomp_ctx->mutex);
-	sg_init_one(&input, src, entry->length);
+	if (sg_read)
+		zpool_obj_read_sg_begin(zpool, entry->handle, input, entry->length);
 	sg_init_table(&output, 1);
 	sg_set_page(&output, page, PAGE_SIZE, 0);
-	acomp_request_set_params(acomp_ctx->req, &input, &output, entry->length, dlen);
+	acomp_request_set_params(acomp_ctx->req, input, &output, entry->length, dlen);
 	if (crypto_wait_req(crypto_acomp_decompress(acomp_ctx->req), &acomp_ctx->wait))
 		WARN_ON(1);
+	if (sg_read)
+		zpool_obj_read_sg_end(zpool, entry->handle);
 	mutex_unlock(acomp_ctx->mutex);
 
-	if (zpool_can_sleep_mapped(zpool))
+	if (!sg_read && !tmp)
 		zpool_unmap_handle(zpool, entry->handle);
 	else
 		kfree(tmp);
