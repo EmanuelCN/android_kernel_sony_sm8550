@@ -320,6 +320,52 @@ void zpool_unmap_handle(struct zpool *zpool, unsigned long handle)
 	zpool->driver->unmap(zpool->pool, handle);
 }
 
+bool zpool_has_sg_read(struct zpool *pool)
+{
+	return pool->driver->obj_read_sg_begin != NULL;
+}
+
+void zpool_obj_read_sg_begin(struct zpool *pool, unsigned long handle,
+			    struct scatterlist *sg, size_t len)
+{
+	pool->driver->obj_read_sg_begin(pool->pool, handle, sg, len);
+}
+
+void zpool_obj_read_sg_end(struct zpool *pool, unsigned long handle)
+{
+	pool->driver->obj_read_sg_end(pool->pool, handle);
+}
+
+void zpool_obj_write(struct zpool *pool, unsigned long handle, void *src,
+		    size_t len)
+{
+	void *dst;
+
+	if (pool->driver->obj_write) {
+		pool->driver->obj_write(pool->pool, handle, src, len);
+		return;
+	}
+
+	dst = zpool_map_handle(pool, handle, ZPOOL_MM_WO);
+	memcpy(dst, src, len);
+	zpool_unmap_handle(pool, handle);
+}
+
+void zpool_obj_read_copy(struct zpool *pool, unsigned long handle,
+			 void *dst, size_t len)
+{
+	void *src;
+
+	if (pool->driver->obj_read_copy) {
+		pool->driver->obj_read_copy(pool->pool, handle, dst, len);
+		return;
+	}
+
+	src = zpool_map_handle(pool, handle, ZPOOL_MM_RO);
+	memcpy(dst, src, len);
+	zpool_unmap_handle(pool, handle);
+}
+
 /**
  * zpool_get_total_size() - The total size of the pool
  * @zpool:	The zpool to check
