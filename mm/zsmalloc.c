@@ -458,14 +458,8 @@ static void record_obj(unsigned long handle, unsigned long obj)
 /* zpool driver */
 
 #ifdef CONFIG_ZPOOL
-
 static void *zs_zpool_create(const char *name, gfp_t gfp)
 {
-	/*
-	 * Ignore global gfp flags: zs_malloc() may be invoked from
-	 * different contexts and its caller must provide a valid
-	 * gfp mask.
-	 */
 	return zs_create_pool(name);
 }
 
@@ -475,42 +469,31 @@ static void zs_zpool_destroy(void *pool)
 }
 
 static int zs_zpool_malloc(void *pool, size_t size, gfp_t gfp,
-			unsigned long *handle)
+			   unsigned long *handle)
 {
 	*handle = zs_malloc(pool, size, gfp);
-
-	if (IS_ERR_VALUE(*handle))
-		return PTR_ERR((void *)*handle);
-	return 0;
+	return IS_ERR_VALUE(*handle) ? PTR_ERR((void *)*handle) : 0;
 }
+
 static void zs_zpool_free(void *pool, unsigned long handle)
 {
 	zs_free(pool, handle);
 }
 
-static void *zs_zpool_map(void *pool, unsigned long handle,
-			enum zpool_mapmode mm)
+static void zs_zpool_read_copy(void *pool, unsigned long handle, void *dst,
+			      size_t len)
 {
-	enum zs_mapmode zs_mm;
+	void *src = zs_obj_read_begin(pool, handle, dst);
 
-	switch (mm) {
-	case ZPOOL_MM_RO:
-		zs_mm = ZS_MM_RO;
-		break;
-	case ZPOOL_MM_WO:
-		zs_mm = ZS_MM_WO;
-		break;
-	case ZPOOL_MM_RW:
-	default:
-		zs_mm = ZS_MM_RW;
-		break;
-	}
-
-	return zs_map_object(pool, handle, zs_mm);
+	if (src != dst)
+		memcpy(dst, src, len);
+	zs_obj_read_end(pool, handle, src);
 }
-static void zs_zpool_unmap(void *pool, unsigned long handle)
+
+static void zs_zpool_write(void *pool, unsigned long handle, void *src,
+			   size_t len)
 {
-	zs_unmap_object(pool, handle);
+	zs_obj_write(pool, handle, src, len);
 }
 
 static u64 zs_zpool_total_size(void *pool)
@@ -519,20 +502,19 @@ static u64 zs_zpool_total_size(void *pool)
 }
 
 static struct zpool_driver zs_zpool_driver = {
-	.type =			  "zsmalloc",
-	.owner =		  THIS_MODULE,
-	.create =		  zs_zpool_create,
-	.destroy =		  zs_zpool_destroy,
-	.malloc_support_movable = true,
-	.malloc =		  zs_zpool_malloc,
-	.free =			  zs_zpool_free,
-	.map =			  zs_zpool_map,
-	.unmap =		  zs_zpool_unmap,
-	.total_size =		  zs_zpool_total_size,
+	.type			= "zsmalloc",
+	.owner			= THIS_MODULE,
+	.create			= zs_zpool_create,
+	.destroy		= zs_zpool_destroy,
+	.malloc_support_movable	= true,
+	.malloc		= zs_zpool_malloc,
+	.free			= zs_zpool_free,
+	.obj_read_copy		= zs_zpool_read_copy,
+	.obj_write		= zs_zpool_write,
+	.total_size		= zs_zpool_total_size,
 };
-
 MODULE_ALIAS("zpool-zsmalloc");
-#endif /* CONFIG_ZPOOL */
+#endif
 
 /* per-cpu VM mapping areas for zspage accesses that cross page boundaries */
 static DEFINE_PER_CPU(struct mapping_area, zs_map_area) = {
