@@ -197,6 +197,8 @@ enum {
 	Opt_memory_mode,
 	Opt_age_extent_cache,
 	Opt_errors,
+	Opt_nat_bits,
+	Opt_nonat_bits,
 	Opt_lookup_mode,
 	Opt_resizable_tail_secno,
 	Opt_err,
@@ -279,6 +281,8 @@ static match_table_t f2fs_tokens = {
 	{Opt_memory_mode, "memory=%s"},
 	{Opt_age_extent_cache, "age_extent_cache"},
 	{Opt_errors, "errors=%s"},
+	{Opt_nat_bits, "nat_bits"},
+	{Opt_nonat_bits, "nonat_bits"},
 	{Opt_lookup_mode, "lookup_mode=%s"},
 	{Opt_resizable_tail_secno, "resizable_tail_secno=%u"},
 	{Opt_err, NULL},
@@ -1349,6 +1353,12 @@ static int parse_options(struct f2fs_sb_info *sbi, char *options, bool is_remoun
 			}
 			kfree(name);
 			break;
+		case Opt_nat_bits:
+			set_opt(sbi, NAT_BITS);
+			break;
+		case Opt_nonat_bits:
+			clear_opt(sbi, NAT_BITS);
+			break;
 		case Opt_lookup_mode:
 			name = match_strdup(&args[0]);
 			if (!name)
@@ -2219,6 +2229,9 @@ static int f2fs_show_options(struct seq_file *seq, struct dentry *root)
 	else if (F2FS_OPTION(sbi).errors == MOUNT_ERRORS_PANIC)
 		seq_printf(seq, ",errors=%s", "panic");
 
+	if (test_opt(sbi, NAT_BITS))
+		seq_puts(seq, ",nat_bits");
+
 	if (f2fs_get_lookup_mode(sbi) == LOOKUP_PERF)
 		seq_show_option(seq, "lookup_mode", "perf");
 	else if (f2fs_get_lookup_mode(sbi) == LOOKUP_COMPAT)
@@ -2280,6 +2293,7 @@ static void default_options(struct f2fs_sb_info *sbi, bool remount)
 	set_opt(sbi, INLINE_DENTRY);
 	set_opt(sbi, MERGE_CHECKPOINT);
 	set_opt(sbi, LAZYTIME);
+	set_opt(sbi, NAT_BITS);
 	F2FS_OPTION(sbi).unusable_cap = 0;
 	if (!f2fs_is_readonly(sbi))
 		set_opt(sbi, FLUSH_MERGE);
@@ -2494,6 +2508,7 @@ static int f2fs_remount(struct super_block *sb, int *flags, char *data)
 	bool no_discard = !test_opt(sbi, DISCARD);
 	bool no_compress_cache = !test_opt(sbi, COMPRESS_CACHE);
 	bool block_unit_discard = f2fs_block_unit_discard(sbi);
+	bool no_nat_bits = !test_opt(sbi, NAT_BITS);
 #ifdef CONFIG_QUOTA
 	int i, j;
 #endif
@@ -2623,6 +2638,12 @@ static int f2fs_remount(struct super_block *sb, int *flags, char *data)
 	if (block_unit_discard != f2fs_block_unit_discard(sbi)) {
 		err = -EINVAL;
 		f2fs_warn(sbi, "switch discard_unit option is not allowed");
+		goto restore_opts;
+	}
+
+	if (no_nat_bits == !!test_opt(sbi, NAT_BITS)) {
+		err = -EINVAL;
+		f2fs_warn(sbi, "switch nat_bits option is not allowed");
 		goto restore_opts;
 	}
 
