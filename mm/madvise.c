@@ -1609,7 +1609,7 @@ static bool is_madvise_populate(int behavior)
 }
 
 static int madvise_do_behavior(struct mm_struct *mm,
-		unsigned long start, size_t len_in, size_t len,
+		unsigned long start, size_t len_in,
 		struct madvise_behavior *madv_behavior)
 {
 	int behavior = madv_behavior->behavior;
@@ -1622,7 +1622,7 @@ static int madvise_do_behavior(struct mm_struct *mm,
 		return madvise_inject_error(behavior, start, start + len_in);
 #endif
 	start = get_untagged_addr(mm, start);
-	end = start + len;
+	end = start + __PAGE_ALIGN(len_in);
 
 	blk_start_plug(&plug);
 	if (is_madvise_populate(behavior))
@@ -1723,8 +1723,7 @@ int do_madvise(struct mm_struct *mm, unsigned long start, size_t len_in, int beh
 	if (bypass)
 		return error;
 
-	error = madvise_do_behavior(mm, start, len_in, __PAGE_ALIGN(len_in),
-			&madv_behavior);
+	error = madvise_do_behavior(mm, start, len_in, &madv_behavior);
 	madvise_unlock(mm, &madv_behavior);
 
 	return error;
@@ -1771,8 +1770,7 @@ static ssize_t vector_madvise(struct mm_struct *mm, struct iov_iter *iter,
 		if (madvise_should_skip(start, len_in, behavior, &error))
 			ret = error;
 		else
-			ret = madvise_do_behavior(mm, start, len_in,
-					__PAGE_ALIGN(len_in), &madv_behavior);
+			ret = madvise_do_behavior(mm, start, len_in, &madv_behavior);
 		if (ret < 0)
 			break;
 		iov_iter_advance(iter, iter_iov_len(iter));
