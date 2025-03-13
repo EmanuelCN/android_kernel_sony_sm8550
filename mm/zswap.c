@@ -1077,6 +1077,7 @@ static int zswap_writeback_entry(struct zswap_entry *entry,
 	u8 *tmp = NULL;
 	unsigned int dlen;
 	int ret;
+	struct swap_info_struct *si;
 	struct writeback_control wbc = {
 		.sync_mode = WB_SYNC_NONE,
 	};
@@ -1088,9 +1089,16 @@ static int zswap_writeback_entry(struct zswap_entry *entry,
 	}
 
 	/* try to allocate swap cache folio */
+	si = get_swap_device(swpentry);
+	if (!si) {
+		ret = -EEXIST;
+		goto fail;
+	}
+
 	mpol = get_task_policy(current);
 	folio = __read_swap_cache_async(swpentry, GFP_KERNEL, mpol,
 				NO_INTERLEAVE_INDEX, &page_was_allocated);
+	put_swap_device(si);
 	if (!folio) {
 		ret = -ENOMEM;
 		goto fail;
