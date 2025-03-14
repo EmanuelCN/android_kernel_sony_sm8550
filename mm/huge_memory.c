@@ -3310,9 +3310,13 @@ static void __split_huge_page(struct page *page, struct list_head *list,
 	bool can_split = folio_can_split(folio);
 
 	/* complete memcg works before add pages to LRU */
-	if (can_split)
-		split_page_memcg(head, order, 0);
-	else
+	if (can_split) {
+#ifdef CONFIG_MEMCG
+		for (i = 1; i < nr; i++)
+			folio_page(folio, i)->memcg_data = folio->memcg_data;
+#endif
+		folio_split_memcg_refs(folio, order, 0);
+	} else
 		folio_copy_memcg(folio);
 
 	if (folio_test_anon(folio) && folio_test_swapcache(folio)) {
