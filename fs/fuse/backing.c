@@ -227,9 +227,9 @@ int fuse_create_open_backing(
 		return -EIO;
 
 	inode_lock_nested(dir_fuse_inode->backing_inode, I_MUTEX_PARENT);
-	backing_dentry = lookup_one_len(fa->in_args[1].value,
-					dir_fuse_dentry->backing_path.dentry,
-					strlen(fa->in_args[1].value));
+	backing_dentry = lookup_one(&nop_mnt_idmap,
+				    &QSTR(fa->in_args[1].value),
+				    dir_fuse_dentry->backing_path.dentry);
 
 	if (IS_ERR(backing_dentry)) {
 		inode_unlock(dir_fuse_inode->backing_inode);
@@ -1148,8 +1148,8 @@ int fuse_lookup_backing(struct fuse_bpf_args *fa, struct inode *dir,
 	int err;
 
 	inode_lock_nested(dir_backing_inode, I_MUTEX_PARENT);
-	backing_entry = lookup_one_len(entry->d_name.name, dir_backing_entry,
-					strlen(entry->d_name.name));
+	backing_entry = lookup_one(&nop_mnt_idmap, &QSTR(entry->d_name.name),
+				   dir_backing_entry);
 	inode_unlock(dir_backing_inode);
 
 	if (IS_ERR(backing_entry))
@@ -1539,9 +1539,10 @@ int fuse_mkdir_backing(
 	}
 	if (d_really_is_negative(backing_path.dentry) ||
 		unlikely(d_unhashed(backing_path.dentry))) {
-		struct dentry *d = lookup_one_len(entry->d_name.name,
-					backing_path.dentry->d_parent,
-					entry->d_name.len);
+		struct dentry *d = lookup_one(&nop_mnt_idmap,
+					      &QSTR_LEN(entry->d_name.name,
+							entry->d_name.len),
+					      backing_path.dentry->d_parent);
 
 		if (IS_ERR(d)) {
 			err = PTR_ERR(d);
