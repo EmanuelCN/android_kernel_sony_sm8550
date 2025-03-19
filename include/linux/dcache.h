@@ -58,6 +58,7 @@ struct qstr {
 };
 
 #define QSTR_INIT(n,l) { { { .len = l } }, .name = n }
+#define QSTR(name) ((struct qstr)QSTR_INIT(name, strlen(name)))
 
 extern const struct qstr empty_name;
 extern const struct qstr slash_name;
