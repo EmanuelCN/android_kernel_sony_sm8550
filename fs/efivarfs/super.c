@@ -15,6 +15,7 @@
 #include <linux/magic.h>
 #include <linux/statfs.h>
 #include <linux/printk.h>
+#include <linux/namei.h>
 
 #include "internal.h"
 
