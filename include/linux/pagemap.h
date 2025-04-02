@@ -904,7 +904,7 @@ static inline struct page *find_subpage(struct page *head, pgoff_t index)
 	if (PageHuge(head))
 		return head;
 
-	return head + (index & (thp_nr_pages(head) - 1));
+	return head + (index & (folio_nr_pages(page_folio(head)) - 1));
 }
 
 unsigned filemap_get_folios(struct address_space *mapping, pgoff_t *start,
@@ -1543,7 +1543,7 @@ static inline unsigned int __readahead_batch(struct readahead_control *rac,
 		VM_BUG_ON_PAGE(!PageLocked(page), page);
 		VM_BUG_ON_PAGE(PageTail(page), page);
 		array[i++] = page;
-		rac->_batch_count += thp_nr_pages(page);
+		rac->_batch_count += folio_nr_pages(page_folio(page));
 		if (i == array_sz)
 			break;
 	}
