@@ -1036,6 +1036,13 @@ ifdef CONFIG_CC_IS_GCC
 KBUILD_CFLAGS   += -fconserve-stack
 endif
 
+ifdef CONFIG_CC_IS_CLANG
+# Enable MLGO optimizations for register allocation
+KBUILD_CFLAGS   += -mllvm -regalloc-enable-advisor=default
+KBUILD_LDFLAGS  += -mllvm -regalloc-enable-advisor=default
+KBUILD_LDFLAGS  += -mllvm -enable-ml-inliner=default
+endif
+
 # Ensure compilers do not transform certain loops into calls to wcslen()
 KBUILD_CFLAGS += -fno-builtin-wcslen
 
