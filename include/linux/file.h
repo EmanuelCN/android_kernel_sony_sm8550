@@ -45,7 +45,7 @@ struct fd {
 
 static inline void fdput(struct fd fd)
 {
-	if (fd.flags & FDPUT_FPUT)
+	if (unlikely(fd.flags & FDPUT_FPUT))
 		fput(fd.file);
 }
 
