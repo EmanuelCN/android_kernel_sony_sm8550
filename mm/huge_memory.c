@@ -3391,7 +3391,7 @@ static void __split_huge_page(struct page *page, struct list_head *list,
 		 * requires taking the lru_lock so we do the put_page
 		 * of the tail pages after the split is complete.
 		 */
-		free_page_and_swap_cache(subpage);
+		free_folio_and_swap_cache(page_folio(subpage));
 	}
 
 	reset_src_folio(folio);
