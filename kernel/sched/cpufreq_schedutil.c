@@ -79,10 +79,16 @@ static void sugov_update_rate_limit_us(struct sugov_policy *sg_policy)
 		(s64)sg_policy->tunables->rate_limit_us * NSEC_PER_USEC;
 }
 
-static bool sugov_should_update_freq(struct sugov_policy *sg_policy, u64 time)
+static bool sugov_should_rate_limit(struct sugov_policy *sg_policy, u64 time)
 {
-	s64 delta_ns;
+	s64 delta_ns = time - sg_policy->last_freq_update_time;
 
+	return delta_ns < sg_policy->freq_update_delay_ns;
+}
+
+static bool sugov_should_update_freq(struct sugov_policy *sg_policy, u64 time,
+				     bool has_freq_target)
+{
 	/*
 	 * Since cpufreq_update_util() is called with rq->lock held for
 	 * the @target_cpu, our per-CPU data is fully serialized.
@@ -125,9 +131,14 @@ static bool sugov_should_update_freq(struct sugov_policy *sg_policy, u64 time)
 	if (sg_policy->work_in_progress)
 		return true;
 
-	delta_ns = time - sg_policy->last_freq_update_time;
+	/*
+	 * Frequency-invariant tracking allows increases within the rate
+	 * limit. Resolve the target first so decreases can still be limited.
+	 */
+	if (has_freq_target && arch_scale_freq_invariant())
+		return true;
 
-	return delta_ns >= sg_policy->freq_update_delay_ns;
+	return !sugov_should_rate_limit(sg_policy, time);
 }
 
 static bool sugov_update_next_freq(struct sugov_policy *sg_policy, u64 time,
@@ -143,13 +154,20 @@ static bool sugov_update_next_freq(struct sugov_policy *sg_policy, u64 time,
 		 * specifically wants that to happen on every update of the
 		 * policy limits.
 		 */
-		if (sg_policy->next_freq == next_freq &&
-		    !cpufreq_driver_test_flags(CPUFREQ_NEED_UPDATE_LIMITS))
-			return false;
-	} else if (sg_policy->next_freq == next_freq) {
+		if (cpufreq_driver_test_flags(CPUFREQ_NEED_UPDATE_LIMITS))
+			goto update;
+	} else if (next_freq < sg_policy->next_freq &&
+		   sugov_should_rate_limit(sg_policy, time) &&
+		   arch_scale_freq_invariant()) {
+		/* Resolve a deferred target again even if utilization is unchanged. */
+		sg_policy->cached_raw_freq = UINT_MAX;
 		return false;
 	}
 
+	if (next_freq == sg_policy->next_freq)
+		return false;
+
+update:
 	sg_policy->next_freq = next_freq;
 	sg_policy->last_freq_update_time = time;
 
@@ -244,7 +262,7 @@ static unsigned int get_next_freq(struct sugov_policy *sg_policy,
 	 * higher than it.
 	 */
 	if (mult_frac(100, freq - h_freq, l_freq - h_freq) < 20)
-		return h_freq;
+		return cpufreq_driver_resolve_freq(policy, h_freq);
 
 	return l_freq;
 }
@@ -454,7 +472,8 @@ static inline void ignore_dl_rate_limit(struct sugov_cpu *sg_cpu)
 
 static inline bool sugov_update_single_common(struct sugov_cpu *sg_cpu,
 					      u64 time, unsigned long max_cap,
-					      unsigned int flags)
+					      unsigned int flags,
+					      bool has_freq_target)
 {
 	unsigned long boost;
 
@@ -463,7 +482,7 @@ static inline bool sugov_update_single_common(struct sugov_cpu *sg_cpu,
 
 	ignore_dl_rate_limit(sg_cpu);
 
-	if (!sugov_should_update_freq(sg_cpu->sg_policy, time))
+	if (!sugov_should_update_freq(sg_cpu->sg_policy, time, has_freq_target))
 		return false;
 
 	boost = sugov_iowait_apply(sg_cpu, time, max_cap);
@@ -482,7 +501,7 @@ static void sugov_update_single_freq(struct update_util_data *hook, u64 time,
 
 	max_cap = arch_scale_cpu_capacity(sg_cpu->cpu);
 
-	if (!sugov_update_single_common(sg_cpu, time, max_cap, flags))
+	if (!sugov_update_single_common(sg_cpu, time, max_cap, flags, true))
 		return;
 
 	next_f = get_next_freq(sg_policy, sg_cpu->util, max_cap);
@@ -523,7 +542,7 @@ static void sugov_update_single_perf(struct update_util_data *hook, u64 time,
 
 	max_cap = arch_scale_cpu_capacity(sg_cpu->cpu);
 
-	if (!sugov_update_single_common(sg_cpu, time, max_cap, flags))
+	if (!sugov_update_single_common(sg_cpu, time, max_cap, flags, false))
 		return;
 
 	cpufreq_driver_adjust_perf(sg_policy->policy, sg_cpu->bw_min,
@@ -569,7 +588,7 @@ sugov_update_shared(struct update_util_data *hook, u64 time, unsigned int flags)
 
 	ignore_dl_rate_limit(sg_cpu);
 
-	if (sugov_should_update_freq(sg_policy, time)) {
+	if (sugov_should_update_freq(sg_policy, time, true)) {
 		next_f = sugov_next_freq_shared(sg_cpu, time);
 
 		if (!sugov_update_next_freq(sg_policy, time, next_f))
