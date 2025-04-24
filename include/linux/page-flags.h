@@ -1245,10 +1245,6 @@ static inline bool folio_has_private(const struct folio *folio)
 	return page_has_private(&folio->page);
 }
 
-static inline bool folio_test_large_maybe_mapped_shared(const struct folio *folio)
-{
-	return test_bit(FOLIO_MM_IDS_SHARED_BITNUM, &folio->_mm_ids);
-}
 #undef PF_ANY
 #undef PF_HEAD
 #undef PF_ONLY_HEAD
