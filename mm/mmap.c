@@ -1497,7 +1497,7 @@ struct vm_area_struct *_install_special_mapping(
 }
 
 /*
- * initialise the percpu counter for VM
+ * initialise the percpu counter for VM, initialise VMA state.
  */
 void __init mmap_init(void)
 {
@@ -1505,6 +1505,7 @@ void __init mmap_init(void)
 
 	ret = percpu_counter_init(&vm_committed_as, 0, GFP_KERNEL);
 	VM_BUG_ON(ret);
+	vma_state_init();
 }
 
 /*
