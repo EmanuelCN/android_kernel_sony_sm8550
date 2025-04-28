@@ -1525,4 +1525,7 @@ static inline bool can_modify_vma_madv(struct vm_area_struct *vma, int behavior)
 /* mremap.c */
 unsigned long move_page_tables(struct pagetable_move_control *pmc);
 
+void dup_mm_exe_file(struct mm_struct *mm, struct mm_struct *oldmm);
+int dup_mmap(struct mm_struct *mm, struct mm_struct *oldmm);
+
 #endif	/* __MM_INTERNAL_H */
