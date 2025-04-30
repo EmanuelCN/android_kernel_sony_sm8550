@@ -42,6 +42,7 @@
 #include <trace/hooks/mm.h>
 
 #include "internal.h"
+#include "swap.h"
 
 /*
  * Sleep at most 200ms at a time in balance_dirty_pages().
