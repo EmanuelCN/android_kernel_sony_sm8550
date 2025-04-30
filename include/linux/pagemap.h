@@ -825,17 +825,17 @@ static inline struct page *folio_file_page(struct folio *folio, pgoff_t index)
  * @folio: The folio.
  * @index: The page index within the file.
  *
- * Context: The caller should have the page locked in order to prevent
- * (eg) shmem from moving the page between the page cache and swap cache
- * and changing its index in the middle of the operation.
+ * Context: The caller should have the folio locked and ensure
+ * e.g., shmem did not move this folio to the swap cache.
  * Return: true or false.
  */
 static inline bool folio_contains(struct folio *folio, pgoff_t index)
 {
+	VM_WARN_ON_ONCE_FOLIO(folio_test_swapcache(folio), folio);
 	/* HugeTLBfs indexes the page cache in units of hpage_size */
 	if (folio_test_hugetlb(folio))
 		return folio->index == index;
-	return index - folio_index(folio) < folio_nr_pages(folio);
+	return index - folio->index < folio_nr_pages(folio);
 }
 
 /*
