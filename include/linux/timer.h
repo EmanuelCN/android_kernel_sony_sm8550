@@ -145,8 +145,15 @@ static inline void destroy_timer_on_stack(struct timer_list *timer)
 	timer_destroy_on_stack(timer);
 }
 
-#define from_timer(var, callback_timer, timer_fieldname) \
+#define timer_container_of(var, callback_timer, timer_fieldname)	\
 	container_of(callback_timer, typeof(*var), timer_fieldname)
+
+/*
+ * Linux 6.6 name, still used throughout this tree and by out-of-tree vendor
+ * modules; the treewide conversion to timer_container_of() is not backported.
+ */
+#define from_timer(var, callback_timer, timer_fieldname)		\
+	timer_container_of(var, callback_timer, timer_fieldname)
 
 /**
  * timer_pending - is a timer pending?
