@@ -1170,6 +1170,7 @@ __ww_mutex_lock_interruptible_slowpath(struct ww_mutex *lock,
 
 #endif
 
+#ifndef CONFIG_DEBUG_LOCK_ALLOC
 /**
  * mutex_trylock - try to acquire the mutex, without waiting
  * @lock: the mutex to be acquired
@@ -1189,16 +1190,29 @@ int __sched mutex_trylock(struct mutex *lock)
 	bool locked;
 
 	MUTEX_WARN_ON(lock->magic != lock);
-
 	locked = __mutex_trylock(lock);
-	if (locked) {
+	if (locked)
 		trace_android_vh_record_mutex_lock_starttime(lock, jiffies);
-		mutex_acquire(&lock->dep_map, 0, 1, _RET_IP_);
-	}
 
 	return locked;
 }
 EXPORT_SYMBOL(mutex_trylock);
+#else
+int __sched _mutex_trylock_nest_lock(struct mutex *lock, struct lockdep_map *nest_lock)
+{
+	bool locked;
+
+	MUTEX_WARN_ON(lock->magic != lock);
+	locked = __mutex_trylock(lock);
+	if (locked) {
+		trace_android_vh_record_mutex_lock_starttime(lock, jiffies);
+		mutex_acquire_nest(&lock->dep_map, 0, 1, nest_lock, _RET_IP_);
+	}
+
+	return locked;
+}
+EXPORT_SYMBOL(_mutex_trylock_nest_lock);
+#endif
 
 #ifndef CONFIG_DEBUG_LOCK_ALLOC
 int __sched
