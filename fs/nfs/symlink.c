@@ -71,7 +71,7 @@ static const char *nfs_get_link(struct dentry *dentry,
 		if (IS_ERR(page))
 			return ERR_CAST(page);
 	}
-	set_delayed_call(done, page_put_link, page);
+	set_delayed_call(done, page_put_link, page_folio(page));
 	return page_address(page);
 }
 
