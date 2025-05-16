@@ -1560,8 +1560,8 @@ try_split:
 		swap_writeout(folio, plug);
 		return 0;
 	}
-
-	list_del_init(&info->swaplist);
+	if (!info->swapped)
+		list_del_init(&info->swaplist);
 	mutex_unlock(&shmem_swaplist_mutex);
 	if (nr_pages > 1)
 		goto try_split;
