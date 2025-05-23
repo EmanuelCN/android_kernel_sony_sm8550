@@ -4,6 +4,9 @@
  */
 #include <linux/cpufreq_times.h>
 #include <trace/hooks/sched.h>
+#include <linux/sched/cputime.h>
+#include <linux/tsacct_kern.h>
+#include "sched.h"
 
 #ifdef CONFIG_VIRT_CPU_ACCOUNTING_NATIVE
  #include <asm/cputime.h>

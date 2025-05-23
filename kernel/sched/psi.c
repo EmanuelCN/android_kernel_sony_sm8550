@@ -137,6 +137,10 @@
  * sampling of the aggregate task states would be.
  */
 #include <trace/hooks/psi.h>
+#include <linux/sched/clock.h>
+#include <linux/workqueue.h>
+#include <linux/psi.h>
+#include "sched.h"
 
 static int psi_bug __read_mostly;
 

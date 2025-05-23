@@ -71,6 +71,7 @@
 #include <linux/android_vendor.h>
 #include <linux/android_kabi.h>
 #include <linux/delayacct.h>
+#include <linux/mmu_context.h>
 
 #include <trace/events/power.h>
 #include <trace/events/sched.h>
