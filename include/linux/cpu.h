@@ -132,6 +132,7 @@ static inline int add_cpu(unsigned int cpu) { return 0;}
 extern struct bus_type cpu_subsys;
 
 extern int lockdep_is_cpus_held(void);
+extern int lockdep_is_cpus_write_held(void);
 
 #ifdef CONFIG_HOTPLUG_CPU
 extern void cpus_write_lock(void);
