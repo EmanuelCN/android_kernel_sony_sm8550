@@ -3239,7 +3239,6 @@ static struct file *do_sync_mmap_readahead(struct vm_fault *vmf)
 	bool force_thp_readahead = false;
 	unsigned int thp_order = 0;
 	unsigned short mmap_miss;
-	unsigned int order = 0;
 	bool skip = false;
 
 	trace_android_vh_do_sync_mmap_readahead(vmf, &skip);
@@ -3310,7 +3309,8 @@ static struct file *do_sync_mmap_readahead(struct vm_fault *vmf)
 		if (!(vm_flags & VM_RAND_READ))
 			ra->size *= 2;
 		ra->async_size = folio_nr_pages;
-		page_cache_ra_order(&ractl, ra, thp_order);
+		ra->order = thp_order;
+		page_cache_ra_order(&ractl, ra);
 		return fpin;
 	}
 
@@ -3331,10 +3331,10 @@ static struct file *do_sync_mmap_readahead(struct vm_fault *vmf)
 		unsigned long end = start + vma_pages(vma);
 		unsigned long ra_end;
 
-		order = exec_folio_order();
-		ra->start = round_down(vmf->pgoff, 1UL << order);
+		ra->order = exec_folio_order();
+		ra->start = round_down(vmf->pgoff, 1UL << ra->order);
 		ra->start = max(ra->start, start);
-		ra_end = round_up(ra->start + ra->ra_pages, 1UL << order);
+		ra_end = round_up(ra->start + ra->ra_pages, 1UL << ra->order);
 		ra_end = min(ra_end, end);
 		ra->size = ra_end - ra->start;
 		ra->async_size = 0;
@@ -3345,6 +3345,7 @@ static struct file *do_sync_mmap_readahead(struct vm_fault *vmf)
 		ra->start = max_t(long, 0, vmf->pgoff - ra->ra_pages / 2);
 		ra->size = ra->ra_pages;
 		ra->async_size = ra->ra_pages / 4;
+		ra->order = 0;
 		trace_android_vh_tune_mmap_readaround(ra->ra_pages, vmf->pgoff,
 				&ra->start, &ra->size, &ra->async_size);
 	}
@@ -3354,7 +3355,7 @@ static struct file *do_sync_mmap_readahead(struct vm_fault *vmf)
 	trace_android_vh_page_cache_read(file->f_inode, ra->start, ra->size);
 	trace_android_vh_page_cache_readahead_start(file, vmf->pgoff,
 			ra->size, true);
-	page_cache_ra_order(&ractl, ra, order);
+	page_cache_ra_order(&ractl, ra);
 	trace_android_vh_page_cache_readahead_end(file, vmf->pgoff);
 	return fpin;
 }
