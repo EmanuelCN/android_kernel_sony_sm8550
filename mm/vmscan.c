@@ -680,7 +680,7 @@ static pageout_t writeout(struct folio *folio, struct address_space *mapping,
 	folio_set_reclaim(folio);
 
 	if (shmem_mapping(mapping))
-		res = shmem_writeout(folio, &wbc);
+		res = shmem_writeout(folio, plug, NULL);
 	else
 		res = swap_writeout(folio, &wbc);
 
