@@ -1536,14 +1536,6 @@ int shmem_writeout(struct folio *folio, struct swap_iocb **plug,
 	if (add_to_swap_cache(folio, swap,
 			__GFP_HIGH | __GFP_NOMEMALLOC | __GFP_NOWARN,
 			NULL) == 0) {
-		struct writeback_control wbc = {
-			.sync_mode	= WB_SYNC_NONE,
-			.nr_to_write	= SWAP_CLUSTER_MAX,
-			.range_start	= 0,
-			.range_end	= LLONG_MAX,
-			.for_reclaim	= 1,
-			.swap_plug	= plug,
-		};
 		shmem_recalc_inode(inode, 0, 1);
 		trace_android_vh_shmem_mod_swapped(folio->mapping, 1);
 		swap_shmem_alloc(swap);
@@ -1551,7 +1543,7 @@ int shmem_writeout(struct folio *folio, struct swap_iocb **plug,
 
 		mutex_unlock(&shmem_swaplist_mutex);
 		BUG_ON(folio_mapped(folio));
-		swap_writeout(folio, &wbc);
+		swap_writeout(folio, plug);
 		return 0;
 	}
 
