@@ -250,12 +250,11 @@ int swap_writeout(struct folio *folio, struct swap_iocb **swap_plug)
 		.for_reclaim = 1,
 		.swap_plug = swap_plug,
 	};
-	int ret;
+	int ret = 0;
 
-	if (folio_free_swap(folio)) {
-		folio_unlock(folio);
-		return 0;
-	}
+	if (folio_free_swap(folio))
+		goto out_unlock;
+
 	/*
 	 * Arch code may have to preserve more data than just the page
 	 * contents, e.g. memory tags.
@@ -263,8 +262,7 @@ int swap_writeout(struct folio *folio, struct swap_iocb **swap_plug)
 	ret = arch_prepare_to_swap(folio);
 	if (ret) {
 		folio_mark_dirty(folio);
-		folio_unlock(folio);
-		return ret;
+		goto out_unlock;
 	}
 
 	/*
@@ -275,22 +273,24 @@ int swap_writeout(struct folio *folio, struct swap_iocb **swap_plug)
 	 */
 	if (is_folio_zero_filled(folio)) {
 		swap_zeromap_folio_set(folio);
-		folio_unlock(folio);
-		return 0;
-	} else {
-		/*
-		 * Clear bits this folio occupies in the zeromap to prevent
-		 * zero data being read in from any previous zero writes that
-		 * occupied the same swap entries.
-		 */
-		swap_zeromap_folio_clear(folio);
+		goto out_unlock;
 	}
-	if (zswap_store(folio)) {
-		folio_unlock(folio);
-		return 0;
-	}
+
+	/*
+	 * Clear bits this folio occupies in the zeromap to prevent zero data
+	 * being read in from any previous zero writes that occupied the same
+	 * swap entries.
+	 */
+	swap_zeromap_folio_clear(folio);
+
+	if (zswap_store(folio))
+		goto out_unlock;
+
 	__swap_writepage(folio, &wbc);
 	return 0;
+out_unlock:
+	folio_unlock(folio);
+	return ret;
 }
 
 static inline void count_swpout_vm_event(struct folio *folio)
