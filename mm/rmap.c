@@ -79,7 +79,6 @@
 #include <asm/tlb.h>
 
 #define CREATE_TRACE_POINTS
-#include <trace/events/tlb.h>
 #include <trace/events/migrate.h>
 
 #undef CREATE_TRACE_POINTS
