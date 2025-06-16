@@ -534,7 +534,7 @@ static int ovl_mmap(struct file *file, struct vm_area_struct *vma)
 		revert_creds(old_cred);
 		return ret;
 	}
-	ret = call_mmap(vma->vm_file, vma);
+	ret = vfs_mmap(vma->vm_file, vma);
 	ovl_revert_creds(file_inode(file)->i_sb, old_cred);
 	ovl_file_accessed(file);
 

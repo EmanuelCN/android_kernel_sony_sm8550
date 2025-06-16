@@ -1051,7 +1051,7 @@ ssize_t fuse_backing_mmap(struct file *file, struct vm_area_struct *vma)
 		return -EIO;
 
 	vma_set_file(vma, backing_file);
-	ret = call_mmap(vma->vm_file, vma);
+	ret = vfs_mmap(vma->vm_file, vma);
 	if (ret)
 		return ret;
 
