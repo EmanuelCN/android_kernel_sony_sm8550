@@ -520,7 +520,7 @@ static int ovl_mmap(struct file *file, struct vm_area_struct *vma)
 	const struct cred *old_cred;
 	int ret;
 
-	if (!realfile->f_op->mmap)
+	if (!can_mmap_file(realfile))
 		return -ENODEV;
 
 	if (WARN_ON(file != vma->vm_file))
