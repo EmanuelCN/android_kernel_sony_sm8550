@@ -1925,10 +1925,10 @@ static int madvise_set_anon_name(struct mm_struct *mm, unsigned long start,
 {
 	unsigned long end;
 	unsigned long len;
+	int error;
 	struct madvise_behavior madv_behavior = {
 		.mm = mm,
 		.behavior = __MADV_SET_ANON_VMA_NAME,
-		.lock_mode = MADVISE_MMAP_WRITE_LOCK,
 		.anon_name = anon_name,
 	};
 
@@ -1949,7 +1949,16 @@ static int madvise_set_anon_name(struct mm_struct *mm, unsigned long start,
 
 	madv_behavior.range.start = start;
 	madv_behavior.range.end = end;
-	return madvise_walk_vmas(&madv_behavior);
+
+	error = madvise_lock(&madv_behavior);
+	if (error)
+		return error;
+	trace_android_vh_anon_vma_name_recog(mm, anon_name);
+	error = madvise_walk_vmas(&madv_behavior);
+	trace_android_vh_restore_mm_flags(mm);
+	madvise_unlock(&madv_behavior);
+
+	return error;
 }
 
 int set_anon_vma_name(unsigned long addr, unsigned long size,
@@ -1984,11 +1993,7 @@ int set_anon_vma_name(unsigned long addr, unsigned long size,
 						 &error, &bypass);
 	if (bypass)
 		return error;
-	mmap_write_lock(mm);
-	trace_android_vh_anon_vma_name_recog(mm, anon_name);
 	error = madvise_set_anon_name(mm, addr, size, anon_name);
-	trace_android_vh_restore_mm_flags(mm);
-	mmap_write_unlock(mm);
 	anon_vma_name_put(anon_name);
 
 	return error;
