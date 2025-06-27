@@ -70,6 +70,7 @@
 #include <linux/workqueue_api.h>
 #include <linux/android_vendor.h>
 #include <linux/android_kabi.h>
+#include <linux/cpuset.h>
 #include <linux/delayacct.h>
 #include <linux/mmu_context.h>
 
