@@ -135,7 +135,8 @@ static int afs_mntpt_set_params(struct fs_context *fc, struct dentry *mntpt)
 		buf = kmap(page);
 		ret = -EINVAL;
 		if (buf[size - 1] == '.')
-			ret = vfs_parse_fs_string(fc, "source", buf, size - 1);
+			ret = vfs_parse_fs_qstr(fc, "source",
+						&QSTR_LEN(buf, size - 1));
 		kunmap(page);
 		put_page(page);
 		if (ret < 0)

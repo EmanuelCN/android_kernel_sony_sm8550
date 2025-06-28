@@ -4725,14 +4725,11 @@ static int shmem_parse_options(struct fs_context *fc, void *data)
 		}
 		if (*this_char) {
 			char *value = strchr(this_char, '=');
-			size_t len = 0;
 			int err;
 
-			if (value) {
+			if (value)
 				*value++ = '\0';
-				len = strlen(value);
-			}
-			err = vfs_parse_fs_string(fc, this_char, value, len);
+			err = vfs_parse_fs_string(fc, this_char, value);
 			if (err < 0)
 				return err;
 		}
