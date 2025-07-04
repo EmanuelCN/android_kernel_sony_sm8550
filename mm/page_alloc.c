@@ -1440,6 +1440,10 @@ static __always_inline bool __free_pages_prepare(struct page *page,
 		__ClearPageZsmalloc(page);
 	if (PageMappingFlags(page))
 		page->mapping = NULL;
+	if (unlikely(page_has_type(page)))
+		/* Reset the page_type (which overlays _mapcount) */
+		page->page_type = UINT_MAX;
+
 	if (is_check_pages_enabled()) {
 		if (free_page_is_bad(page))
 			bad++;
