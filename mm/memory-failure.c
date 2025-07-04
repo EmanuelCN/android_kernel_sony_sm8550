@@ -1393,8 +1393,8 @@ void ClearPageHWPoisonTakenOff(struct page *page)
  */
 static inline bool HWPoisonHandlable(struct page *page, unsigned long flags)
 {
-	/* Soft offline could migrate non-LRU movable pages */
-	if ((flags & MF_SOFT_OFFLINE) && __PageMovable(page))
+	/* Soft offline could migrate movable_ops pages */
+	if ((flags & MF_SOFT_OFFLINE) && page_has_movable_ops(page))
 		return true;
 
 	return PageLRU(page) || is_free_buddy_page(page);
@@ -2658,7 +2658,7 @@ static bool isolate_page(struct page *page, struct list_head *pagelist)
 	if (PageHuge(page)) {
 		isolated = folio_isolate_hugetlb(page_folio(page), pagelist);
 	} else {
-		bool lru = !__PageMovable(page);
+		bool lru = !page_has_movable_ops(page);
 
 		if (lru)
 			isolated = isolate_lru_page(page);
