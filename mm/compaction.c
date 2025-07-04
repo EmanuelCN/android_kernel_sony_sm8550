@@ -1140,7 +1140,7 @@ isolate_migratepages_block(struct compact_control_ext *cc_ext, unsigned long low
 					locked = NULL;
 				}
 
-				if (isolate_movable_page(page, mode)) {
+				if (isolate_movable_ops_page(page, mode)) {
 					folio = page_folio(page);
 					goto isolate_success;
 				}

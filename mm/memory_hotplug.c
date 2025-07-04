@@ -1770,7 +1770,7 @@ static void do_migrate_range(unsigned long start_pfn, unsigned long end_pfn)
 		if (PageLRU(page))
 			isolated = isolate_lru_page(page);
 		else
-			isolated = isolate_movable_page(page, ISOLATE_UNEVICTABLE);
+			isolated = isolate_movable_ops_page(page, ISOLATE_UNEVICTABLE);
 		if (isolated) {
 			list_add_tail(&page->lru, &source);
 			if (!__PageMovable(page))
