@@ -1098,7 +1098,7 @@ isolate_migratepages_block(struct compact_control_ext *cc_ext, unsigned long low
 		if (!PageLRU(page)) {
 			/* Isolation code will deal with any races. */
 			if (unlikely(page_has_movable_ops(page)) &&
-					!PageIsolated(page)) {
+			    !PageMovableOpsIsolated(page)) {
 				if (locked) {
 					lruvec_unlock_irqrestore(locked, flags);
 					locked = NULL;
