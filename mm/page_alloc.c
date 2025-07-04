@@ -1438,8 +1438,8 @@ static __always_inline bool __free_pages_prepare(struct page *page,
 	}
 	if (unlikely(PageZsmalloc(page)))
 		__ClearPageZsmalloc(page);
-	if (PageMappingFlags(page))
-		page->mapping = NULL;
+	if (folio_test_anon(folio))
+		folio->mapping = NULL;
 	if (unlikely(page_has_type(page)))
 		/* Reset the page_type (which overlays _mapcount) */
 		page->page_type = UINT_MAX;
