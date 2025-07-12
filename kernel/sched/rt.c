@@ -1478,6 +1478,9 @@ enqueue_task_rt(struct rq *rq, struct task_struct *p, int flags)
 
 	enqueue_rt_entity(rt_se, flags);
 
+	if (task_is_blocked(p))
+		return;
+
 	if (!task_current(rq, p) && p->nr_cpus_allowed > 1 &&
 	    !should_honor_rt_sync(rq, p, sync))
 		enqueue_pushable_task(rq, p);
@@ -1832,6 +1835,8 @@ static void put_prev_task_rt(struct rq *rq, struct task_struct *p, struct task_s
 	update_rt_rq_load_avg(rq_clock_pelt(rq), rq, 1);
 	trace_android_rvh_update_rt_rq_load_avg(rq_clock_pelt(rq), rq, p, 1);
 
+	if (task_is_blocked(p))
+		return;
 	/*
 	 * The previous task needs to be made eligible for pushing
 	 * if it is still active
