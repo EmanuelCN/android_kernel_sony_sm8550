@@ -5763,6 +5763,11 @@
 	sa1100ir	[NET]
 			See drivers/net/irda/sa1100_ir.c.
 
+	sched_proxy_exec= [KNL]
+			Enables or disables "proxy execution" style
+			solution to mutex-based priority inversion.
+			Format: <bool>
+
 	sched_smt_asym_packing= [KNL,SMP]
 			Format: on
 			Force asymmetric packing at the SMT scheduling domain.
