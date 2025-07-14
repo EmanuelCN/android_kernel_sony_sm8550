@@ -544,6 +544,18 @@ void __printf(2, 3) kunit_log_append(char *log, const char *fmt, ...);
 		  (test)->name,	##__VA_ARGS__)
 
 /**
+ * kunit_attach_mm() - Create and attach a new mm if it doesn't already exist.
+ *
+ * Allocates a &struct mm_struct and attaches it to @current. In most cases, call
+ * kunit_vm_mmap() without calling kunit_attach_mm() directly. Only necessary when
+ * code under test accesses the mm before executing the mmap (e.g., to perform
+ * additional initialization beforehand).
+ *
+ * Return: 0 on success, -errno on failure.
+ */
+int kunit_attach_mm(void);
+
+/**
  * kunit_info() - Prints an INFO level message associated with @test.
  *
  * @test: The test context object.
