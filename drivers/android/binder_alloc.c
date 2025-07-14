@@ -27,7 +27,7 @@
 #include "binder_trace.h"
 #include <trace/hooks/binder.h>
 
-struct list_lru binder_freelist;
+static struct list_lru binder_freelist;
 
 static DEFINE_MUTEX(binder_alloc_mmap_lock);
 
@@ -207,7 +207,7 @@ static void binder_lru_freelist_add(struct binder_alloc *alloc,
 
 		trace_binder_free_lru_start(alloc, index);
 
-		ret = list_lru_add_nid(&binder_freelist,
+		ret = list_lru_add_nid(alloc->freelist,
 					page_to_lru(page),
 					page_to_nid(page));
 		WARN_ON(!ret);
@@ -405,7 +405,7 @@ static void binder_lru_freelist_del(struct binder_alloc *alloc,
 		if (page) {
 			trace_binder_alloc_lru_start(alloc, index);
 
-			on_lru = list_lru_del_nid(&binder_freelist,
+			on_lru = list_lru_del_nid(alloc->freelist,
 					page_to_lru(page),
 					page_to_nid(page));
 			WARN_ON(!on_lru);
@@ -1013,7 +1013,7 @@ void binder_alloc_deferred_release(struct binder_alloc *alloc)
 			if (!page)
 				continue;
 
-			on_lru = list_lru_del_nid(&binder_freelist,
+			on_lru = list_lru_del_nid(alloc->freelist,
 					page_to_lru(page),
 					page_to_nid(page));
 			binder_alloc_debug(BINDER_DEBUG_BUFFER_ALLOC,
@@ -1238,6 +1238,17 @@ static struct shrinker binder_shrinker = {
 	.seeks = DEFAULT_SEEKS,
 };
 
+static void __binder_alloc_init(struct binder_alloc *alloc,
+				struct list_lru *freelist)
+{
+	alloc->pid = current->group_leader->pid;
+	alloc->mm = current->mm;
+	mmgrab(alloc->mm);
+	mutex_init(&alloc->mutex);
+	INIT_LIST_HEAD(&alloc->buffers);
+	alloc->freelist = freelist;
+}
+
 /**
  * binder_alloc_init() - called by binder_open() for per-proc initialization
  * @alloc: binder_alloc for this proc
@@ -1247,11 +1258,7 @@ static struct shrinker binder_shrinker = {
  */
 void binder_alloc_init(struct binder_alloc *alloc)
 {
-	alloc->pid = current->group_leader->pid;
-	alloc->mm = current->mm;
-	mmgrab(alloc->mm);
-	mutex_init(&alloc->mutex);
-	INIT_LIST_HEAD(&alloc->buffers);
+	__binder_alloc_init(alloc, &binder_freelist);
 }
 
 int binder_alloc_shrinker_init(void)
