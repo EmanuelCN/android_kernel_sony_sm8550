@@ -558,6 +558,18 @@ struct vm_area_struct *vma_iter_next_rewind(struct vma_iterator *vmi,
 	return next;
 }
 
+#ifdef CONFIG_64BIT
+static inline bool vma_is_sealed(struct vm_area_struct *vma)
+{
+	return (vma->vm_flags & VM_SEALED);
+}
+#else
+static inline bool vma_is_sealed(struct vm_area_struct *vma)
+{
+	return false;
+}
+#endif
+
 #if defined(CONFIG_STACK_GROWSUP)
 int expand_upwards(struct vm_area_struct *vma, unsigned long address);
 #endif
