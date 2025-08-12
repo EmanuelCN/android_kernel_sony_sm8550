@@ -56,7 +56,7 @@ static inline long mm_ksm_zero_pages(struct mm_struct *mm)
 
 static inline void ksm_fork(struct mm_struct *mm, struct mm_struct *oldmm)
 {
-	if (test_bit(MMF_VM_MERGEABLE, &oldmm->flags)) {
+	if (mm_flags_test(MMF_VM_MERGEABLE, oldmm)) {
 		long nr_ksm_zero_pages = atomic_long_read(&mm->ksm_zero_pages);
 
 		mm->ksm_merging_pages = 0;
@@ -68,13 +68,13 @@ static inline void ksm_fork(struct mm_struct *mm, struct mm_struct *oldmm)
 			return;
 	}
 
-	if (test_bit(MMF_VM_MERGE_ANY, &oldmm->flags))
-		set_bit(MMF_VM_MERGE_ANY, &mm->flags);
+	if (mm_flags_test(MMF_VM_MERGE_ANY, oldmm))
+		mm_flags_set(MMF_VM_MERGE_ANY, mm);
 }
 
 static inline void ksm_exit(struct mm_struct *mm)
 {
-	if (test_bit(MMF_VM_MERGEABLE, &mm->flags))
+	if (mm_flags_test(MMF_VM_MERGEABLE, mm))
 		__ksm_exit(mm);
 }
 
