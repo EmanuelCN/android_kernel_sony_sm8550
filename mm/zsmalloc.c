@@ -2389,6 +2389,13 @@ static int __init zs_init(void)
 #ifdef CONFIG_ZPOOL
 	zpool_register_driver(&zs_zpool_driver);
 #endif
+#ifdef CONFIG_COMPACTION
+	rc = set_movable_ops(&zsmalloc_mops, PG_zsmalloc);
+	if (rc) {
+		zs_destroy_caches();
+		return rc;
+	}
+#endif
 	zs_stat_init();
 	return 0;
 }
@@ -2397,6 +2404,9 @@ static void __exit zs_exit(void)
 {
 #ifdef CONFIG_ZPOOL
 	zpool_unregister_driver(&zs_zpool_driver);
+#endif
+#ifdef CONFIG_COMPACTION
+	set_movable_ops(NULL, PG_zsmalloc);
 #endif
 	zs_stat_exit();
 	zs_destroy_caches();
