@@ -927,8 +927,6 @@ struct page *__cma_alloc(struct cma *cma, unsigned long count,
 	u64 stime = 0;
 	const char *name = cma ? cma->name : NULL;
 
-	trace_cma_alloc_start(name, count, align);
-
 	if (WARN_ON_ONCE((gfp & GFP_KERNEL) == 0 ||
 		(gfp & ~(GFP_KERNEL|__GFP_NOWARN|__GFP_NORETRY)) != 0))
 		return page;
@@ -946,6 +944,8 @@ struct page *__cma_alloc(struct cma *cma, unsigned long count,
 
 	if (!count)
 		return page;
+
+	trace_cma_alloc_start(name, count, cma->available_count, cma->count, align);
 
 	trace_android_vh_cma_alloc_lat_start(&stime);
 	for (r = 0; r < cma->nranges; r++) {
