@@ -204,3 +204,10 @@ static inline void move_from_ns(struct mount *mnt)
 }
 
 bool has_locked_children(struct mount *mnt, struct dentry *dentry);
+
+static inline struct mount *topmost_overmount(struct mount *m)
+{
+	while (m->overmount)
+		m = m->overmount;
+	return m;
+}
