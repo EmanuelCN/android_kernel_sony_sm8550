@@ -989,6 +989,25 @@ static inline notrace void rcu_read_unlock_sched_notrace(void)
 	preempt_enable_notrace();
 }
 
+/*
+ * Macros rather than inline functions: migrate_{dis,en}able() are defined
+ * at the end of <linux/sched.h>, which includes this header via pid.h and
+ * rculist.h.
+ */
+#define rcu_read_lock_dont_migrate()			\
+do {							\
+	if (IS_ENABLED(CONFIG_PREEMPT_RCU))		\
+		migrate_disable();			\
+	rcu_read_lock();				\
+} while (0)
+
+#define rcu_read_unlock_migrate()			\
+do {							\
+	rcu_read_unlock();				\
+	if (IS_ENABLED(CONFIG_PREEMPT_RCU))		\
+		migrate_enable();			\
+} while (0)
+
 /**
  * RCU_INIT_POINTER() - initialize an RCU protected pointer
  * @p: The pointer to be initialized.
