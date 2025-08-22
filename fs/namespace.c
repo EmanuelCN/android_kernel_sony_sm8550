@@ -3578,7 +3578,7 @@ static int do_new_mount_fc(struct fs_context *fc, struct path *mountpoint,
 {
 	struct pinned_mountpoint mp = {};
 	struct super_block *sb;
-	struct vfsmount *mnt = fc_mount(fc);
+	struct vfsmount *mnt __free(mntput) = fc_mount(fc);
 	int error;
 
 	if (IS_ERR(mnt))
@@ -3586,12 +3586,13 @@ static int do_new_mount_fc(struct fs_context *fc, struct path *mountpoint,
 
 	sb = fc->root->d_sb;
 	error = security_sb_kern_mount(sb);
-	if (!error && mount_too_revealing(sb, &mnt_flags)) {
-		errorfcp(fc, "VFS", "Mount too revealing");
-		error = -EPERM;
-	}
 	if (unlikely(error))
-		goto out;
+		return error;
+
+	if (unlikely(mount_too_revealing(sb, &mnt_flags))) {
+		errorfcp(fc, "VFS", "Mount too revealing");
+		return -EPERM;
+	}
 
 	mnt_warn_timestamp_expiry(mountpoint, mnt);
 
@@ -3602,11 +3603,9 @@ static int do_new_mount_fc(struct fs_context *fc, struct path *mountpoint,
 		unlock_mount(&mp);
 		if (!error) {
 			trace_android_vh_do_new_mount_fc(mountpoint, mnt);
-			mnt = NULL;	// consumed on success
+			retain_and_null_ptr(mnt); // consumed on success
 		}
 	}
-out:
-	mntput(mnt);
 	return error;
 }
 
