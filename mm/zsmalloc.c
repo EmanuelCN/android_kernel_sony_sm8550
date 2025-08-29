@@ -439,67 +439,6 @@ static void record_obj(unsigned long handle, unsigned long obj)
 	*(unsigned long *)handle = obj;
 }
 
-/* zpool driver */
-
-#ifdef CONFIG_ZPOOL
-static void *zs_zpool_create(const char *name, gfp_t gfp)
-{
-	return zs_create_pool(name);
-}
-
-static void zs_zpool_destroy(void *pool)
-{
-	zs_destroy_pool(pool);
-}
-
-static int zs_zpool_malloc(void *pool, size_t size, gfp_t gfp,
-			   unsigned long *handle, int nid)
-{
-	*handle = zs_malloc(pool, size, gfp, nid);
-	return IS_ERR_VALUE(*handle) ? PTR_ERR((void *)*handle) : 0;
-}
-
-static void zs_zpool_free(void *pool, unsigned long handle)
-{
-	zs_free(pool, handle);
-}
-
-static void zs_zpool_read_copy(void *pool, unsigned long handle, void *dst,
-			      size_t len)
-{
-	void *src = zs_obj_read_begin(pool, handle, dst);
-
-	if (src != dst)
-		memcpy(dst, src, len);
-	zs_obj_read_end(pool, handle, src);
-}
-
-static void zs_zpool_write(void *pool, unsigned long handle, void *src,
-			   size_t len)
-{
-	zs_obj_write(pool, handle, src, len);
-}
-
-static u64 zs_zpool_total_size(void *pool)
-{
-	return (u64)zs_get_total_pages(pool) << PAGE_SHIFT;
-}
-
-static struct zpool_driver zs_zpool_driver = {
-	.type			= "zsmalloc",
-	.owner			= THIS_MODULE,
-	.create			= zs_zpool_create,
-	.destroy		= zs_zpool_destroy,
-	.malloc_support_movable	= true,
-	.malloc_node		= zs_zpool_malloc,
-	.free			= zs_zpool_free,
-	.obj_read_copy		= zs_zpool_read_copy,
-	.obj_write		= zs_zpool_write,
-	.total_size		= zs_zpool_total_size,
-};
-MODULE_ALIAS("zpool-zsmalloc");
-#endif
-
 static inline bool __maybe_unused is_first_zpdesc(struct zpdesc *zpdesc)
 {
 	return PagePrivate(zpdesc_page(zpdesc));
@@ -2270,8 +2209,69 @@ void zs_destroy_pool(struct zs_pool *pool)
 }
 EXPORT_SYMBOL_GPL(zs_destroy_pool);
 
+#ifdef CONFIG_ZPOOL
+static void *zs_zpool_create(const char *name, gfp_t gfp)
+{
+	return zs_create_pool(name);
+}
+
+static void zs_zpool_destroy(void *pool)
+{
+	zs_destroy_pool(pool);
+}
+
+static int zs_zpool_malloc(void *pool, size_t size, gfp_t gfp,
+			   unsigned long *handle, int nid)
+{
+	*handle = zs_malloc(pool, size, gfp, nid);
+	return IS_ERR_VALUE(*handle) ? PTR_ERR((void *)*handle) : 0;
+}
+
+static void zs_zpool_free(void *pool, unsigned long handle)
+{
+	zs_free(pool, handle);
+}
+
+static void zs_zpool_read_copy(void *pool, unsigned long handle, void *dst,
+			      size_t len)
+{
+	void *src = zs_obj_read_begin(pool, handle, dst);
+
+	if (src != dst)
+		memcpy(dst, src, len);
+	zs_obj_read_end(pool, handle, src);
+}
+
+static void zs_zpool_write(void *pool, unsigned long handle, void *src,
+			   size_t len)
+{
+	zs_obj_write(pool, handle, src, len);
+}
+
+static u64 zs_zpool_total_size(void *pool)
+{
+	return (u64)zs_get_total_pages(pool) << PAGE_SHIFT;
+}
+
+static struct zpool_driver zs_zpool_driver = {
+	.type			= "zsmalloc",
+	.owner			= THIS_MODULE,
+	.create			= zs_zpool_create,
+	.destroy		= zs_zpool_destroy,
+	.malloc_support_movable	= true,
+	.malloc_node		= zs_zpool_malloc,
+	.free			= zs_zpool_free,
+	.obj_read_copy		= zs_zpool_read_copy,
+	.obj_write		= zs_zpool_write,
+	.total_size		= zs_zpool_total_size,
+};
+MODULE_ALIAS("zpool-zsmalloc");
+#endif
+
 static int __init zs_init(void)
 {
+	int rc __maybe_unused;
+
 #ifdef CONFIG_ZPOOL
 	zpool_register_driver(&zs_zpool_driver);
 #endif
