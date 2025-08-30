@@ -1006,12 +1006,15 @@ ssize_t fuse_splice_write_backing(struct pipe_inode_info *pipe,
 long fuse_backing_ioctl(struct file *file, unsigned int command, unsigned long arg, int flags)
 {
 	struct fuse_file *ff = file->private_data;
+	struct file *backing_file = ff->backing_file;
 	long ret;
 
-	if (flags & FUSE_IOCTL_COMPAT)
+	if (flags & FUSE_IOCTL_COMPAT || !backing_file->f_op->unlocked_ioctl)
+		return -ENOTTY;
+
+	ret = backing_file->f_op->unlocked_ioctl(backing_file, command, arg);
+	if (ret == -ENOIOCTLCMD)
 		ret = -ENOTTY;
-	else
-		ret = vfs_ioctl(ff->backing_file, command, arg);
 
 	return ret;
 }
