@@ -501,11 +501,11 @@ thp_get_unmapped_area_vmaflags(struct file *filp, unsigned long addr,
 static inline int
 split_huge_page_to_list(struct page *page, struct list_head *list)
 {
-	return 0;
+	return -EINVAL;
 }
 static inline int split_huge_page(struct page *page)
 {
-	return 0;
+	return -EINVAL;
 }
 static inline void deferred_split_folio(struct folio *folio, bool partially_mapped) {}
 #define split_huge_pmd(__vma, __pmd, __address)	\
