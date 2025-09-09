@@ -333,7 +333,7 @@ static inline struct page *alloc_page_vma(gfp_t gfp,
 	return &folio->page;
 }
 
-struct page *alloc_pages_nolock_noprof(int nid, unsigned int order);
+struct page *alloc_pages_nolock_noprof(gfp_t gfp_flags, int nid, unsigned int order);
 #define alloc_pages_nolock(...)			alloc_pages_nolock_noprof(__VA_ARGS__)
 
 extern unsigned long __get_free_pages(gfp_t gfp_mask, unsigned int order);
