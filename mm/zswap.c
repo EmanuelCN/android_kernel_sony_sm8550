@@ -1118,7 +1118,7 @@ static int zswap_writeback_entry(struct zswap_entry *entry,
 	spin_lock(&tree->lock);
 	if (zswap_rb_search(&tree->rbroot, swp_offset(entry->swpentry)) != entry) {
 		spin_unlock(&tree->lock);
-		delete_from_swap_cache(folio);
+		swap_cache_del_folio(folio);
 		folio_unlock(folio);
 		folio_put(folio);
 		ret = -ENOMEM;
