@@ -3297,7 +3297,6 @@ static void __split_huge_page(struct page *page, struct list_head *list,
 	struct page *head = &folio->page;
 	struct lruvec *lruvec;
 	struct address_space *swap_cache = NULL;
-	unsigned long offset = 0;
 	int i, nr_dropped = 0;
 	int order = folio_order(folio);
 	unsigned int nr = 1 << order;
@@ -3314,7 +3313,6 @@ static void __split_huge_page(struct page *page, struct list_head *list,
 		folio_copy_memcg(folio);
 
 	if (folio_test_anon(folio) && folio_test_swapcache(folio)) {
-		offset = swap_cache_index(folio->swap);
 		swap_cache = swap_address_space(folio->swap);
 		xa_lock(&swap_cache->i_pages);
 	}
@@ -3345,7 +3343,7 @@ static void __split_huge_page(struct page *page, struct list_head *list,
 		} else if (!PageAnon(dst)) {
 			__xa_store(&dst->mapping->i_pages, dst->index, dst, 0);
 		} else if (swap_cache) {
-			__xa_store(&swap_cache->i_pages, offset + i, dst, 0);
+			__swap_cache_replace_folio(folio, page_folio(dst));
 		}
 	}
 
