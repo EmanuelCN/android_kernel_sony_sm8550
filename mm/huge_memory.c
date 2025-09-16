@@ -3296,7 +3296,7 @@ static void __split_huge_page(struct page *page, struct list_head *list,
 	struct folio *folio = page_folio(page);
 	struct page *head = &folio->page;
 	struct lruvec *lruvec;
-	struct address_space *swap_cache = NULL;
+	struct swap_cluster_info *ci = NULL;
 	int i, nr_dropped = 0;
 	int order = folio_order(folio);
 	unsigned int nr = 1 << order;
@@ -3312,10 +3312,8 @@ static void __split_huge_page(struct page *page, struct list_head *list,
 	} else
 		folio_copy_memcg(folio);
 
-	if (folio_test_anon(folio) && folio_test_swapcache(folio)) {
-		swap_cache = swap_address_space(folio->swap);
-		xa_lock(&swap_cache->i_pages);
-	}
+	if (folio_test_anon(folio) && folio_test_swapcache(folio))
+		ci = swap_cluster_get_and_lock(folio);
 
 	/* lock lru list/PageCompound, ref frozen by page_ref_freeze */
 	lruvec = folio_lruvec_lock(folio);
@@ -3342,8 +3340,8 @@ static void __split_huge_page(struct page *page, struct list_head *list,
 			folio_put(tail);
 		} else if (!PageAnon(dst)) {
 			__xa_store(&dst->mapping->i_pages, dst->index, dst, 0);
-		} else if (swap_cache) {
-			__swap_cache_replace_folio(folio, page_folio(dst));
+		} else if (ci) {
+			__swap_cache_replace_folio(ci, folio, page_folio(dst));
 		}
 	}
 
@@ -3360,7 +3358,7 @@ static void __split_huge_page(struct page *page, struct list_head *list,
 		/* Additional pin to swap cache */
 		if (PageSwapCache(head)) {
 			page_ref_add(head, 2 - !can_split);
-			xa_unlock(&swap_cache->i_pages);
+			swap_cluster_unlock(ci);
 		} else {
 			page_ref_inc(head);
 		}
