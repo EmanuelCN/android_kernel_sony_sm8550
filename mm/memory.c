@@ -4300,7 +4300,7 @@ static bool can_swapin_thp(struct vm_fault *vmf, pte_t *ptep,
 	if (!check_no_cache)
 		return true;
 
-	si = swp_swap_info(entry);
+	si = __swap_entry_to_info(entry);
 	/*
 	 * While allocating a large folio and doing swap_read_folio, which is
 	 * the case the being faulted pte doesn't have swapcache. We need to
