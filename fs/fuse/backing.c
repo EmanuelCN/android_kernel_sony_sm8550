@@ -1686,10 +1686,9 @@ static int fuse_rename_backing_common(
 		goto put_parents;
 	}
 	rd = (struct renamedata) {
-		.old_mnt_idmap = &nop_mnt_idmap,
+		.mnt_idmap = &nop_mnt_idmap,
 		.old_parent = old_backing_dir_dentry,
 		.old_dentry = old_backing_dentry,
-		.new_mnt_idmap = &nop_mnt_idmap,
 		.new_parent = new_backing_dir_dentry,
 		.new_dentry = new_backing_dentry,
 		.flags = flags,
