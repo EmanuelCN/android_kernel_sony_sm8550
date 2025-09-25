@@ -179,6 +179,8 @@ static __always_inline int rwsem_is_contended(struct rw_semaphore *sem)
  * the RT specific variant.
  */
 
+extern struct task_struct *rwsem_writer_owner(struct rw_semaphore *sem);
+
 /*
  * lock for reading
  */
