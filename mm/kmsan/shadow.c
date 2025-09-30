@@ -211,7 +211,7 @@ void kmsan_free_page(struct page *page, unsigned int order)
 	kmsan_enter_runtime();
 	kmsan_internal_poison_memory(page_address(page),
 				     PAGE_SIZE << order,
-				     GFP_KERNEL,
+				     GFP_KERNEL & ~(__GFP_RECLAIM),
 				     KMSAN_POISON_CHECK | KMSAN_POISON_FREE);
 	kmsan_leave_runtime();
 }
