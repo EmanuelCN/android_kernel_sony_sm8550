@@ -459,7 +459,7 @@ pde_get_unmapped_area(struct proc_dir_entry *pde, struct file *file, unsigned lo
 	get_area = pde->proc_ops->proc_get_unmapped_area;
 #ifdef CONFIG_MMU
 	if (!get_area)
-		return mm_get_unmapped_area(current->mm, file, orig_addr, len, pgoff, flags);
+		return mm_get_unmapped_area(file, orig_addr, len, pgoff, flags);
 #endif
 	if (get_area)
 		return get_area(file, orig_addr, len, pgoff, flags);
