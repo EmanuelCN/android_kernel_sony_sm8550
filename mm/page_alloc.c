@@ -3343,7 +3343,7 @@ static struct list_head *get_populated_pcp_list(struct zone *zone,
  */
 bool decay_pcp_high(struct zone *zone, struct per_cpu_pages *pcp)
 {
-	int high_min, to_drain, batch;
+	int high_min, to_drain, to_drain_batched, batch;
 	bool todo = false;
 
 	high_min = READ_ONCE(pcp->high_min);
@@ -3361,15 +3361,18 @@ bool decay_pcp_high(struct zone *zone, struct per_cpu_pages *pcp)
 	}
 
 	to_drain = pcp->count - pcp->high;
-	if (to_drain > 0) {
+	while (to_drain > 0) {
 		unsigned long flags;
 		struct per_cpu_pages_ext *pcp_ext = pcp_to_pcpext(pcp);
 
+		to_drain_batched = min(to_drain, batch);
 		/* See drain_zone_pages on why this is disabling IRQs */
 		spin_lock_irqsave(&pcp_ext->lock, flags);
-		free_pcppages_bulk(zone, to_drain, pcp, 0);
+		free_pcppages_bulk(zone, to_drain_batched, pcp, 0);
 		spin_unlock_irqrestore(&pcp_ext->lock, flags);
 		todo = true;
+
+		to_drain -= to_drain_batched;
 	}
 
 	return todo;
