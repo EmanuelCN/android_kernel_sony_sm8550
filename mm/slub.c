@@ -2096,8 +2096,17 @@ int alloc_slab_obj_exts(struct slab *slab, struct kmem_cache *s,
 		vec = kcalloc_node(objects, sizeof(struct slabobj_ext), gfp,
 				   slab_nid(slab));
 	}
-	if (!vec)
+	if (!vec) {
+		/*
+		 * Try to mark vectors which failed to allocate.
+		 * If this operation fails, there may be a racing process
+		 * that has already completed the allocation.
+		 */
+		if (slab_obj_exts(slab))
+			return 0;
+
 		return -ENOMEM;
+	}
 
 	new_exts = (unsigned long)vec;
 	if (unlikely(!allow_spin))
