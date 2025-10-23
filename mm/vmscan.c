@@ -1387,7 +1387,7 @@ retry:
 				    (data_race(!list_empty(&folio->_deferred_list)) ||
 				    should_split_to_list))
 					split_folio_to_list(folio, folio_list);
-				if (folio_alloc_swap(folio, __GFP_HIGH | __GFP_NOWARN)) {
+				if (folio_alloc_swap(folio)) {
 					int __maybe_unused order = folio_order(folio);
 					bool bypass = false;
 
@@ -1406,7 +1406,7 @@ retry:
 					}
 #endif
 					count_mthp_stat(order, MTHP_STAT_SWPOUT_FALLBACK);
-					if (folio_alloc_swap(folio, __GFP_HIGH | __GFP_NOWARN))
+					if (folio_alloc_swap(folio))
 						goto activate_locked_split;
 				}
 				/*
