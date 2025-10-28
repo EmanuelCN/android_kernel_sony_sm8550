@@ -1442,28 +1442,25 @@ static int do_sys_openat2(int dfd, const char __user *filename,
 			  struct open_how *how)
 {
 	struct open_flags op;
-	struct filename *tmp;
-	int err, fd;
-
-	err = build_open_flags(how, &op);
+	int fd, err = build_open_flags(how, &op);
 	if (unlikely(err))
 		return err;
 
-	tmp = getname(filename);
-	if (IS_ERR(tmp))
-		return PTR_ERR(tmp);
+	CLASS(filename, name)(filename);
+	/* libperfmgr_redirect() dereferences the name */
+	if (IS_ERR(name))
+		return PTR_ERR(name);
 
 	fd = get_unused_fd_flags(how->flags);
 	if (likely(fd >= 0)) {
-		struct file *f = do_file_open(dfd, tmp, &op);
-		if (IS_ERR(f) && !libperfmgr_redirect(&f, dfd, tmp, &op, how)) {
+		struct file *f = do_file_open(dfd, name, &op);
+		if (IS_ERR(f) && !libperfmgr_redirect(&f, dfd, name, &op, how)) {
 			put_unused_fd(fd);
 			fd = PTR_ERR(f);
 		} else {
 			fd_install(fd, f);
 		}
 	}
-	putname(tmp);
 	return fd;
 }
 
