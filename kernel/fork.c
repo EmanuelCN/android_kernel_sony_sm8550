@@ -1007,7 +1007,7 @@ void __put_task_struct(struct task_struct *tsk)
 
 	put_dmabuf_info(tsk->dmabuf_info);
 	io_uring_free(tsk);
-	cgroup_free(tsk);
+	cgroup_task_free(tsk);
 	task_numa_free(tsk, true);
 	security_task_free(tsk);
 	exit_creds(tsk);
