@@ -9,6 +9,7 @@
 
 #include "hpfs_fn.h"
 #include <linux/module.h>
+#include <linux/fs_struct.h>
 #include <linux/parser.h>
 #include <linux/init.h>
 #include <linux/statfs.h>
