@@ -10527,7 +10527,7 @@ static void put_prev_task_fair(struct rq *rq, struct task_struct *prev, struct t
  */
 static void yield_task_fair(struct rq *rq)
 {
-	struct task_struct *curr = rq->curr;
+	struct task_struct *curr = rq->donor;
 	struct sched_entity *se = &curr->se;
 	struct cfs_rq *cfs_rq = &rq->cfs;
 
