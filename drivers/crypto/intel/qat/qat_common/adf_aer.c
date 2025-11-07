@@ -175,7 +175,7 @@ EXPORT_SYMBOL_GPL(adf_err_handler);
 int adf_init_aer(void)
 {
 	device_reset_wq = alloc_workqueue("qat_device_reset_wq",
-					  WQ_MEM_RECLAIM, 0);
+					  WQ_MEM_RECLAIM | WQ_PERCPU, 0);
 	return !device_reset_wq ? -EFAULT : 0;
 }
 
