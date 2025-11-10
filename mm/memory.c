@@ -798,8 +798,8 @@ static int
 try_restore_exclusive_pte(pte_t *src_pte, struct vm_area_struct *vma,
 			unsigned long addr)
 {
-	swp_entry_t entry = pte_to_swp_entry(ptep_get(src_pte));
-	struct page *page = pfn_swap_entry_to_page(entry);
+	const softleaf_t entry = softleaf_from_pte(ptep_get(src_pte));
+	struct page *page = softleaf_to_page(entry);
 
 	if (trylock_page(page)) {
 		restore_exclusive_pte(vma, page, addr, src_pte);
@@ -1657,7 +1657,7 @@ static unsigned long zap_pte_range(struct mmu_gather *tlb,
 			 */
 			WARN_ON_ONCE(!folio_test_anon(folio));
 			rss[mm_counter(folio)]--;
-			if (is_device_private_entry(entry))
+			if (softleaf_is_device_private(entry))
 				folio_remove_rmap_pte(folio, page, vma);
 			folio_put(folio);
 		} else if (softleaf_is_swap(entry)) {

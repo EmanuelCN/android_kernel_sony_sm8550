@@ -2539,7 +2539,7 @@ static bool try_to_migrate_one(struct folio *folio, struct vm_area_struct *vma,
 			 * pte is removed and then restart fault handling.
 			 */
 			entry = pte_to_swp_entry(pteval);
-			if (is_writable_device_private_entry(entry))
+			if (softleaf_is_device_private_write(entry))
 				entry = make_writable_migration_entry(pfn);
 			else if (anon_exclusive)
 				entry = make_readable_exclusive_migration_entry(pfn);

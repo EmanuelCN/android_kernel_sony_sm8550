@@ -445,14 +445,14 @@ static int break_ksm_pmd_entry(pmd_t *pmd, unsigned long addr, unsigned long nex
 	if (pte_present(ptent)) {
 		page = vm_normal_page(walk->vma, addr, ptent);
 	} else if (!pte_none(ptent)) {
-		swp_entry_t entry = pte_to_swp_entry(ptent);
+		const softleaf_t entry = softleaf_from_pte(ptent);
 
 		/*
 		 * As KSM pages remain KSM pages until freed, no need to wait
 		 * here for migration to end.
 		 */
-		if (is_migration_entry(entry))
-			page = pfn_swap_entry_to_page(entry);
+		if (softleaf_is_migration(entry))
+			page = softleaf_to_page(entry);
 	}
 	/* return 1 if the page is an normal ksm page or KSM-placed zero page */
 	ret = (page && PageKsm(page)) || is_ksm_zero_pte(*pte);
