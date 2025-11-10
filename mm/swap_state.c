@@ -118,7 +118,7 @@ int add_to_swap_cache(struct folio *folio, swp_entry_t entry,
 		}
 		address_space->nrpages += nr;
 		__node_stat_mod_folio(folio, NR_FILE_PAGES, nr);
-		__lruvec_stat_mod_folio(folio, NR_SWAPCACHE, nr);
+		lruvec_stat_mod_folio(folio, NR_SWAPCACHE, nr);
 unlock:
 		xas_unlock_irq(&xas);
 	} while (xas_nomem(&xas, gfp));
@@ -159,7 +159,7 @@ void __delete_from_swap_cache(struct folio *folio,
 	folio_clear_swapcache(folio);
 	address_space->nrpages -= nr;
 	__node_stat_mod_folio(folio, NR_FILE_PAGES, -nr);
-	__lruvec_stat_mod_folio(folio, NR_SWAPCACHE, -nr);
+	lruvec_stat_mod_folio(folio, NR_SWAPCACHE, -nr);
 }
 
 /**
