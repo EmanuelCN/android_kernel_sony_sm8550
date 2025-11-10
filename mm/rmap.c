@@ -2538,7 +2538,7 @@ static bool try_to_migrate_one(struct folio *folio, struct vm_area_struct *vma,
 			 * pte. do_swap_page() will wait until the migration
 			 * pte is removed and then restart fault handling.
 			 */
-			entry = pte_to_swp_entry(pteval);
+			entry = softleaf_from_pte(pteval);
 			if (softleaf_is_device_private_write(entry))
 				entry = make_writable_migration_entry(pfn);
 			else if (anon_exclusive)

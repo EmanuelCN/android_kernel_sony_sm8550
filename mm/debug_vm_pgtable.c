@@ -811,7 +811,7 @@ static void __init pte_swap_exclusive_tests(struct pgtable_debug_args *args)
 	pr_debug("Validating PTE swap exclusive\n");
 
 	/* See generic_max_swapfile_size(): probe the maximum offset */
-	max_swap_offset = swp_offset(pte_to_swp_entry(swp_entry_to_pte(swp_entry(0, ~0UL))));
+	max_swap_offset = swp_offset(softleaf_from_pte(softleaf_to_pte(swp_entry(0, ~0UL))));
 
 	/* Create a swp entry with all possible bits set while still being swap. */
 	entry = swp_entry(MAX_SWAPFILES - 1, max_swap_offset);
