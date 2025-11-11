@@ -676,7 +676,7 @@ static int incfs_rmdir(struct dentry *dentry)
 	int error = 0;
 
 	inode_lock_nested(pinode, I_MUTEX_PARENT);
-	error = vfs_rmdir(&nop_mnt_idmap, pinode, dentry);
+	error = vfs_rmdir(&nop_mnt_idmap, pinode, dentry, NULL);
 	inode_unlock(pinode);
 
 	dput(parent_dentry);
@@ -2016,11 +2016,11 @@ void incfs_kill_sb(struct super_block *sb)
 		if (dinode) {
 			if (mi->mi_index_dir && mi->mi_index_free)
 				vfs_rmdir(&nop_mnt_idmap, dinode,
-					  mi->mi_index_dir);
+					  mi->mi_index_dir, NULL);
 
 			if (mi->mi_incomplete_dir && mi->mi_incomplete_free)
 				vfs_rmdir(&nop_mnt_idmap, dinode,
-					  mi->mi_incomplete_dir);
+					  mi->mi_incomplete_dir, NULL);
 		}
 
 		incfs_free_mount_info(mi);

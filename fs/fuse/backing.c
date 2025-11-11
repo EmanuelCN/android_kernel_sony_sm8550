@@ -1614,7 +1614,7 @@ int fuse_rmdir_backing(
 	backing_inode = d_inode(backing_parent_dentry);
 
 	inode_lock_nested(backing_inode, I_MUTEX_PARENT);
-	err = vfs_rmdir(&nop_mnt_idmap, backing_inode, backing_path.dentry);
+	err = vfs_rmdir(&nop_mnt_idmap, backing_inode, backing_path.dentry, NULL);
 	inode_unlock(backing_inode);
 
 	dput(backing_parent_dentry);
