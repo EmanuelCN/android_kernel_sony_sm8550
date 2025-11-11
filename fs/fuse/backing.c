@@ -2295,7 +2295,8 @@ int fuse_symlink_backing(
 		return -EBADF;
 
 	inode_lock_nested(backing_inode, I_MUTEX_PARENT);
-	err = vfs_symlink(&nop_mnt_idmap, backing_inode, backing_path.dentry, link);
+	err = vfs_symlink(&nop_mnt_idmap, backing_inode, backing_path.dentry, link,
+			  NULL);
 	inode_unlock(backing_inode);
 	if (err)
 		goto out;
