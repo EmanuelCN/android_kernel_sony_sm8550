@@ -490,7 +490,7 @@ static struct dentry *open_or_create_special_dir(struct dentry *backing_dir,
 	inode_lock_nested(backing_inode, I_MUTEX_PARENT);
 	/* vfs_mkdir() consumes index_dentry on error */
 	index_dentry = vfs_mkdir(&nop_mnt_idmap, backing_inode, index_dentry,
-				 0777);
+				 0777, NULL);
 	inode_unlock(backing_inode);
 
 	if (IS_ERR(index_dentry))
@@ -1132,7 +1132,7 @@ static struct dentry *dir_mkdir(struct mnt_idmap *idmap, struct inode *dir, stru
 	 * error it is dropped, otherwise the returned dentry replaces it.
 	 */
 	backing_dentry = vfs_mkdir(idmap, dir_node->n_backing_inode,
-				   backing_dentry, mode | 0222);
+				   backing_dentry, mode | 0222, NULL);
 	inode_unlock(dir_node->n_backing_inode);
 	if (IS_ERR(backing_dentry)) {
 		err = PTR_ERR(backing_dentry);

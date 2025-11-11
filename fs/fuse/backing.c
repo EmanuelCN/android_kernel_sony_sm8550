@@ -1534,7 +1534,7 @@ int fuse_mkdir_backing(
 		mode &= ~fmi->umask;
 	/* vfs_mkdir() consumes the backing_path dentry reference */
 	backing_path.dentry = vfs_mkdir(&nop_mnt_idmap, dir_backing_inode,
-					backing_path.dentry, mode);
+					backing_path.dentry, mode, NULL);
 	if (IS_ERR(backing_path.dentry)) {
 		err = PTR_ERR(backing_path.dentry);
 		backing_path.dentry = NULL;
