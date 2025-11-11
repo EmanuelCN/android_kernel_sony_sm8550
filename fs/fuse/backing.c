@@ -1455,7 +1455,7 @@ int fuse_mknod_backing(
 	if (!IS_POSIXACL(backing_inode))
 		mode &= ~fmi->umask;
 	err = vfs_mknod(&nop_mnt_idmap, backing_inode, backing_path.dentry, mode,
-	                new_decode_dev(fmi->rdev));
+	                new_decode_dev(fmi->rdev), NULL);
 	inode_unlock(backing_inode);
 	if (err)
 		goto out;
