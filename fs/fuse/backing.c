@@ -242,8 +242,7 @@ int fuse_create_open_backing(
 		goto out;
 	}
 
-	err = vfs_create(&nop_mnt_idmap, dir_fuse_inode->backing_inode,
-			 backing_dentry, fci->mode, true);
+	err = vfs_create(&nop_mnt_idmap, backing_dentry, fci->mode);
 	inode_unlock(dir_fuse_inode->backing_inode);
 	if (err)
 		goto out;
