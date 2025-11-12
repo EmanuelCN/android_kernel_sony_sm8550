@@ -2710,7 +2710,7 @@ static int f2fs_enable_checkpoint(struct f2fs_sb_info *sbi)
 		dirty_data = get_pages(sbi, F2FS_DIRTY_DATA);
 
 		sync_inodes_sb(sbi->sb);
-		f2fs_io_schedule_timeout(DEFAULT_IO_TIMEOUT);
+		f2fs_io_schedule_timeout(DEFAULT_SCHEDULE_TIMEOUT);
 
 		f2fs_info(sbi, "sync_inode_sb done, dirty_data: %lld, %lld, "
 				"skipped write: %lld, %lld, retry: %d",
