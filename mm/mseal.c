@@ -29,7 +29,7 @@ static int mseal_fixup(struct vma_iterator *vmi, struct vm_area_struct *vma,
 	if (newflags == oldflags)
 		goto out;
 
-	vma = vma_modify_flags(vmi, *prev, vma, start, end, newflags);
+	vma = vma_modify_flags(vmi, *prev, vma, start, end, &newflags);
 	if (IS_ERR(vma)) {
 		ret = PTR_ERR(vma);
 		goto out;
