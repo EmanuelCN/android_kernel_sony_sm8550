@@ -4323,7 +4323,7 @@ static bool can_swapin_thp(struct vm_fault *vmf, pte_t *ptep,
 	 * swap devices while the content is in swapcache.
 	 */
 	for (i = 0; i < nr_pages; i++) {
-		if ((si->swap_map[offset + i] & SWAP_HAS_CACHE))
+		if (swap_cache_has_folio(swp_entry(si->type, offset + i)))
 			return false;
 	}
 
