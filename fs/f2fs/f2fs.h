@@ -691,8 +691,8 @@ enum {
 
 #define MAX_FLUSH_RETRY_COUNT	3	/* maximum flush retry count in f2fs_enable_checkpoint() */
 
-/* IO/non-IO congestion wait timeout value, default: 6ms */
-#define	DEFAULT_SCHEDULE_TIMEOUT	(msecs_to_jiffies(6))
+/* IO/non-IO congestion wait timeout value, default: 2 jiffies */
+#define	DEFAULT_SCHEDULE_TIMEOUT	2
 
 /* timeout value injected, default: 1000ms */
 #define DEFAULT_FAULT_TIMEOUT	(msecs_to_jiffies(1000))
