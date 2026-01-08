@@ -1960,7 +1960,7 @@ static void update_dev_time(const char *device_path)
 	if (ret)
 		return;
 
-	inode_update_time(d_inode(path.dentry), S_MTIME | S_CTIME | S_VERSION);
+	vfs_utimes(&path, NULL);
 	path_put(&path);
 }
 
