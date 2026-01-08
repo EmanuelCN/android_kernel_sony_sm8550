@@ -215,6 +215,8 @@ do {								\
 
 #else /* !CONFIG_PREEMPT_RT */
 
+#include <linux/sched.h>
+
 /*
  * On PREEMPT_RT local_lock maps to a per CPU spinlock, which protects the
  * critical section while staying preemptible.
