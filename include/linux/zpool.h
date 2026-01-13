@@ -61,9 +61,6 @@ void zpool_obj_read_sg_end(struct zpool *pool, unsigned long handle);
 void zpool_obj_write(struct zpool *pool, unsigned long handle, void *src,
 		    size_t len);
 
-void zpool_obj_read_copy(struct zpool *pool, unsigned long handle,
-			 void *dst, size_t len);
-
 u64 zpool_get_total_size(struct zpool *pool);
 
 
@@ -114,8 +111,6 @@ struct zpool_driver {
 	void (*obj_write)(void *pool, unsigned long handle, void *src,
 			  size_t len);
 
-	void (*obj_read_copy)(void *pool, unsigned long handle, void *dst,
-			      size_t len);
 	u64 (*total_size)(void *pool);
 };
 
