@@ -355,21 +355,6 @@ void zpool_obj_write(struct zpool *pool, unsigned long handle, void *src,
 	zpool_unmap_handle(pool, handle);
 }
 
-void zpool_obj_read_copy(struct zpool *pool, unsigned long handle,
-			 void *dst, size_t len)
-{
-	void *src;
-
-	if (pool->driver->obj_read_copy) {
-		pool->driver->obj_read_copy(pool->pool, handle, dst, len);
-		return;
-	}
-
-	src = zpool_map_handle(pool, handle, ZPOOL_MM_RO);
-	memcpy(dst, src, len);
-	zpool_unmap_handle(pool, handle);
-}
-
 /**
  * zpool_get_total_size() - The total size of the pool
  * @zpool:	The zpool to check
