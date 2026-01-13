@@ -224,7 +224,7 @@ static int delay_ctr(struct dm_target *ti, unsigned int argc, char **argv)
 		goto bad;
 
 out:
-	dc->kdelayd_wq = alloc_workqueue("kdelayd", WQ_MEM_RECLAIM, 0);
+	dc->kdelayd_wq = alloc_workqueue("kdelayd", WQ_MEM_RECLAIM | WQ_PERCPU, 0);
 	if (!dc->kdelayd_wq) {
 		ret = -EINVAL;
 		DMERR("Couldn't start kdelayd");
