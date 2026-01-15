@@ -8987,6 +8987,8 @@ void sched_move_task(struct task_struct *tsk)
 
 	if (resched)
 		resched_curr(rq);
+
+	__balance_callbacks(rq, &rq_guard.rf);
 }
 
 static struct cgroup_subsys_state *
