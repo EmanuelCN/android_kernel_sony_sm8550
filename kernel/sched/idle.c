@@ -481,6 +481,7 @@ static void update_curr_idle(struct rq *rq);
 static void put_prev_task_idle(struct rq *rq, struct task_struct *prev, struct task_struct *next)
 {
 	update_curr_idle(rq);
+	update_rq_avg_idle(rq);
 }
 
 static void set_next_task_idle(struct rq *rq, struct task_struct *next, bool first)
