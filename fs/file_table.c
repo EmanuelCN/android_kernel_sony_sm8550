@@ -341,6 +341,7 @@ struct file *alloc_empty_backing_file(int flags, const struct cred *cred,
 
 	return &ff->file;
 }
+EXPORT_SYMBOL_GPL(alloc_empty_backing_file);
 
 /**
  * file_init_path - initialize a 'struct file' based on path
