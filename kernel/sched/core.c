@@ -8982,6 +8982,7 @@ void sched_move_task(struct task_struct *tsk)
 {
 	unsigned int queue_flags = DEQUEUE_SAVE | DEQUEUE_MOVE;
 	bool resched = false;
+	bool queued = false;
 	struct rq *rq;
 
 	trace_android_vh_sched_move_task(tsk);
@@ -8992,10 +8993,13 @@ void sched_move_task(struct task_struct *tsk)
 		sched_change_group(tsk);
 		if (scope->running)
 			resched = true;
+		queued = scope->queued;
 	}
 
 	if (resched)
 		resched_curr(rq);
+	else if (queued)
+		wakeup_preempt(rq, tsk, 0);
 
 	__balance_callbacks(rq, &rq_guard.rf);
 }
