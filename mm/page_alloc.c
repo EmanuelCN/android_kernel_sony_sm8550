@@ -3091,7 +3091,7 @@ static void __free_frozen_pages(struct page *page, unsigned int order,
 		return;
 	}
 
-	if (!__free_pages_prepare(page, order, FPI_NONE))
+	if (!__free_pages_prepare(page, order, fpi_flags))
 		return;
 
 	trace_android_vh_free_page_bypass(page, order, &skip_free_page);
