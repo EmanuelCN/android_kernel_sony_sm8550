@@ -212,6 +212,7 @@ static int __init setup_proxy_exec_toggle(void)
 	return 0;
 }
 late_initcall(setup_proxy_exec_toggle);
+EXPORT_SYMBOL_GPL(__sched_proxy_exec);
 #else
 static int __init setup_proxy_exec(char *str)
 {
