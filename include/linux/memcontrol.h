@@ -386,7 +386,7 @@ enum objext_flags {
 #ifdef CONFIG_MEMCG
 
 void do_traversal_all_lruvec(void);
-extern unsigned int bucket_order __read_mostly;
+extern unsigned int bucket_order[ANON_AND_FILE] __read_mostly;
 void unpack_shadow(void *shadow, int *memcgidp, pg_data_t **pgdat,
 			    unsigned long *evictionp, bool *workingsetp);
 
