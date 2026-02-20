@@ -14,14 +14,6 @@
 #include <linux/highmem.h>
 #include "tee_private.h"
 
-static void shm_put_kernel_pages(struct page **pages, size_t page_count)
-{
-	size_t n;
-
-	for (n = 0; n < page_count; n++)
-		put_page(pages[n]);
-}
-
 static int shm_get_kernel_pages(unsigned long start, size_t page_count,
 				struct page **pages)
 {
@@ -33,10 +25,8 @@ static int shm_get_kernel_pages(unsigned long start, size_t page_count,
 		return -EINVAL;
 
 	page = virt_to_page((void *)start);
-	for (n = 0; n < page_count; n++) {
+	for (n = 0; n < page_count; n++)
 		pages[n] = page + n;
-		get_page(pages[n]);
-	}
 
 	return page_count;
 }
@@ -46,8 +36,6 @@ static void release_registered_pages(struct tee_shm *shm)
 	if (shm->pages) {
 		if (shm->flags & TEE_SHM_USER_MAPPED)
 			unpin_user_pages(shm->pages, shm->num_pages);
-		else
-			shm_put_kernel_pages(shm->pages, shm->num_pages);
 
 		kfree(shm->pages);
 	}
@@ -281,8 +269,6 @@ register_shm_helper(struct tee_context *ctx, unsigned long addr,
 err_put_shm_pages:
 	if (flags & TEE_SHM_USER_MAPPED)
 		unpin_user_pages(shm->pages, shm->num_pages);
-	else
-		shm_put_kernel_pages(shm->pages, shm->num_pages);
 	kfree(shm->pages);
 err_free_shm:
 	kfree(shm);
