@@ -1264,3 +1264,10 @@ and do_rmdir()) are gone; they are replaced with non-consuming analogues
 (filename_renameat2(), etc.)
 Callers are adjusted - responsibility for dropping the filenames belongs
 to them now.
+
+---
+
+**mandatory**
+
+lookup_one_qstr_excl() is no longer exported - use start_creating() or
+similar.
