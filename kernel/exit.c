@@ -859,6 +859,9 @@ void __noreturn do_exit(long code)
 
 	WARN_ON(tsk->plug);
 
+	if (unlikely(tsk->flags & PF_KTHREAD))
+		kthread_do_exit(code);
+
 	profile_task_exit(tsk);
 	kcov_task_exit(tsk);
 	kmsan_task_exit(tsk);

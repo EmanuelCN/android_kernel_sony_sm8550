@@ -310,6 +310,26 @@ void kthread_parkme(void)
 }
 EXPORT_SYMBOL_GPL(kthread_parkme);
 
+void kthread_do_exit(long result)
+{
+	struct kthread *kthread = to_kthread(current);
+
+	if (!kthread)
+		return;
+
+	kthread->result = result;
+	if (!list_empty(&kthread->hotplug_node)) {
+		mutex_lock(&kthreads_hotplug_lock);
+		list_del(&kthread->hotplug_node);
+		mutex_unlock(&kthreads_hotplug_lock);
+
+		if (kthread->preferred_affinity) {
+			kfree(kthread->preferred_affinity);
+			kthread->preferred_affinity = NULL;
+		}
+	}
+}
+
 /**
  * kthread_exit - Cause the current kthread return @result to kthread_stop().
  * @result: The integer value to return to kthread_stop().
@@ -322,19 +342,7 @@ EXPORT_SYMBOL_GPL(kthread_parkme);
  */
 void __noreturn kthread_exit(long result)
 {
-	struct kthread *kthread = to_kthread(current);
-	kthread->result = result;
-	if (!list_empty(&kthread->hotplug_node)) {
-		mutex_lock(&kthreads_hotplug_lock);
-		list_del(&kthread->hotplug_node);
-		mutex_unlock(&kthreads_hotplug_lock);
-
-		if (kthread->preferred_affinity) {
-			kfree(kthread->preferred_affinity);
-			kthread->preferred_affinity = NULL;
-		}
-	}
-	do_exit(0);
+	do_exit(result);
 }
 
 /**
