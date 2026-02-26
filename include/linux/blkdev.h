@@ -38,6 +38,7 @@ struct blk_flush_queue;
 struct kiocb;
 struct pr_ops;
 struct rq_qos;
+struct hd_geometry;
 struct blk_queue_stats;
 struct blk_stat_callback;
 struct blk_crypto_profile;
