@@ -925,7 +925,7 @@ static long madvise_dontneed_single_vma(struct madvise_behavior *madv_behavior)
 
 	madvise_vma_pad_pages(vma, range->start, range->end);
 
-	zap_page_range_single_batched(
+	zap_vma_range_batched(
 			madv_behavior->tlb, vma, range->start,
 			range->end - range->start, NULL);
 	return 0;
