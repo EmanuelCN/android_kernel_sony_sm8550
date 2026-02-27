@@ -25,7 +25,6 @@
 #include <linux/page-flags.h>
 #include <linux/page_ref.h>
 #include <linux/overflow.h>
-#include <linux/sizes.h>
 #include <linux/sched.h>
 #include <linux/pgtable.h>
 #include <linux/pgsize_migration_inline.h>
@@ -2937,15 +2936,6 @@ static inline long folio_nr_pages(const struct folio *folio)
 		return 1;
 	return folio_large_nr_pages(folio);
 }
-
-/* Only hugetlbfs can allocate folios larger than MAX_ORDER */
-#ifdef CONFIG_ARCH_HAS_GIGANTIC_PAGE
-#define MAX_FOLIO_ORDER		PUD_ORDER
-#else
-#define MAX_FOLIO_ORDER		MAX_PAGE_ORDER
-#endif
-
-#define MAX_FOLIO_NR_PAGES	(1UL << MAX_FOLIO_ORDER)
 
 /*
  * compound_nr() returns the number of pages in this potentially compound
