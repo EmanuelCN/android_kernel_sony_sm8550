@@ -3345,7 +3345,7 @@ static void __split_huge_page(struct page *page, struct list_head *list,
 
 	if (can_split)
 		ClearPageCompound(head);
-	unlock_page_lruvec(lruvec);
+	lruvec_unlock(lruvec);
 	/* Caller disabled irqs, so they are still disabled here */
 
 	if (can_split)
