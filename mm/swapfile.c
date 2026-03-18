@@ -49,7 +49,6 @@
 #include <linux/swap_cgroup.h>
 #include "swap_table.h"
 #include "internal.h"
-#include "swap_table.h"
 #include "swap.h"
 #include <trace/hooks/swapfile.h>
 #include <trace/hooks/mm.h>
