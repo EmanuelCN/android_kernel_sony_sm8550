@@ -421,13 +421,12 @@ static unsigned long elf_load(struct file *filep, unsigned long addr,
 		zero_end = ELF_PAGEALIGN(zero_end);
 
 		error = vm_brk_flags(zero_start, zero_end - zero_start,
-				     prot & PROT_EXEC ? VM_EXEC : 0);
+				     prot & PROT_EXEC);
 		if (error)
 			map_addr = error;
 	}
 	return map_addr;
 }
-
 
 static unsigned long total_mapping_size(const struct elf_phdr *phdr, int nr)
 {
@@ -723,7 +722,7 @@ static unsigned long load_elf_interp(struct elfhdr *interp_elf_ex,
 	/* Finally, if there is still more bss to allocate, do it. */
 	if (last_bss > elf_bss) {
 		error = vm_brk_flags(elf_bss, last_bss - elf_bss,
-				bss_prot & PROT_EXEC ? VM_EXEC : 0);
+				bss_prot & PROT_EXEC);
 		if (error)
 			goto out;
 	}
