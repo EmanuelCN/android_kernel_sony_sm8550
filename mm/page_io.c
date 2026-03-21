@@ -450,7 +450,7 @@ void __swap_writepage(struct folio *folio, struct swap_iocb **swap_plug)
 	VM_BUG_ON_FOLIO(!folio_test_swapcache(folio), folio);
 	trace_android_vh_swap_writepage_start(&swap_writepage_start);
 	/*
-	 * ->flags can be updated non-atomicially (scan_swap_map_slots),
+	 * ->flags can be updated non-atomically,
 	 * but that will never affect __SWP_WRITE_SYNCHRONOUS_IO, so the data_race
 	 * is safe.
 	 */
