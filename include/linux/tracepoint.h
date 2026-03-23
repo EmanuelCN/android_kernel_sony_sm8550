@@ -262,6 +262,12 @@ static inline struct tracepoint *tracepoint_ptr_deref(tracepoint_ptr_t *p)
 			WARN_ON_ONCE(!rcu_is_watching());		\
 		}							\
 	}								\
+	static inline void trace_call__##name(proto)			\
+	{								\
+		__DO_TRACE(name,					\
+			TP_ARGS(args),					\
+			TP_CONDITION(cond), 0);				\
+	}								\
 	__DECLARE_TRACE_RCU(name, PARAMS(proto), PARAMS(args),		\
 			    PARAMS(cond))				\
 	static inline int						\
@@ -353,6 +359,8 @@ static inline struct tracepoint *tracepoint_ptr_deref(tracepoint_ptr_t *p)
 #else /* !TRACEPOINTS_ENABLED */
 #define __DECLARE_TRACE(name, proto, args, cond, data_proto)		\
 	static inline void trace_##name(proto)				\
+	{ }								\
+	static inline void trace_call__##name(proto)			\
 	{ }								\
 	static inline void trace_##name##_rcuidle(proto)		\
 	{ }								\
