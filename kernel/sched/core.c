@@ -6718,6 +6718,7 @@ static void __sched notrace __schedule(int sched_mode)
 		switch_count = &prev->nvcsw;
 	}
 
+	assert_balance_callbacks_empty(rq);
 	next = pick_next_task(rq, prev, &rf);
 	rq->next_class = next->sched_class;
 picked:
