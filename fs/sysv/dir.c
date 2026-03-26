@@ -25,7 +25,7 @@ const struct file_operations sysv_dir_operations = {
 	.llseek		= generic_file_llseek,
 	.read		= generic_read_dir,
 	.iterate_shared	= sysv_readdir,
-	.fsync		= generic_file_fsync,
+	.fsync		= simple_fsync,
 };
 
 static void dir_commit_chunk(struct page *page, loff_t pos, unsigned len)
