@@ -862,6 +862,8 @@ struct mm_struct {
 		 */
 		raw_spinlock_t cpus_allowed_lock;
 #endif
+		/* sched_cache related statistics */
+		struct sched_cache_stat sc_stat;
 #ifdef CONFIG_MMU
 		atomic_long_t pgtables_bytes;	/* size of all page tables */
 #endif
@@ -1265,6 +1267,36 @@ static inline unsigned int mm_cid_size(void)
 }
 static inline void mm_set_cpus_allowed(struct mm_struct *mm, const struct cpumask *cpumask) { }
 #endif /* CONFIG_SCHED_MM_CID */
+
+#ifdef CONFIG_SCHED_CACHE
+struct sched_cache_time;
+
+void mm_init_sched(struct mm_struct *mm,
+		   struct sched_cache_time __percpu *pcpu_sched);
+
+/*
+ * 6.6 has no alloc_hooks()/_noprof allocators; expand at the call site
+ * (kernel/fork.c), where struct sched_cache_time is complete.
+ */
+#define mm_alloc_sched(mm)						\
+({									\
+	struct sched_cache_time __percpu *__pcpu_sched =		\
+		alloc_percpu(struct sched_cache_time);			\
+									\
+	__pcpu_sched ? (mm_init_sched(mm, __pcpu_sched), 0) : -ENOMEM;	\
+})
+
+static inline void mm_destroy_sched(struct mm_struct *mm)
+{
+	free_percpu(mm->sc_stat.pcpu_sched);
+	mm->sc_stat.pcpu_sched = NULL;
+}
+#else /* !CONFIG_SCHED_CACHE */
+
+static inline int mm_alloc_sched(struct mm_struct *mm) { return 0; }
+static inline void mm_destroy_sched(struct mm_struct *mm) { }
+
+#endif /* CONFIG_SCHED_CACHE */
 
 struct mmu_gather;
 extern void tlb_gather_mmu(struct mmu_gather *tlb, struct mm_struct *mm);
