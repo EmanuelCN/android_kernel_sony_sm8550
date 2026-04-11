@@ -217,6 +217,59 @@ static int qcom_cpufreq_hw_target_index(struct cpufreq_policy *policy,
 	return 0;
 }
 
+static int qcom_cpufreq_hw_resume_index(struct cpufreq_policy *policy)
+{
+	struct cpufreq_frequency_table *entry;
+	unsigned int min_freq = READ_ONCE(policy->min);
+	unsigned int max_freq = READ_ONCE(policy->max);
+	bool boost_enabled = READ_ONCE(policy->boost_enabled);
+	unsigned int best_freq = 0;
+	int index, best = -1;
+
+	cpufreq_for_each_valid_entry_idx(entry, policy->freq_table, index) {
+		if (entry->frequency < min_freq || entry->frequency > max_freq ||
+		    (!boost_enabled && (entry->flags & CPUFREQ_BOOST_FREQ)))
+			continue;
+
+		if (entry->frequency > best_freq) {
+			best = index;
+			best_freq = entry->frequency;
+		}
+	}
+
+	return best;
+}
+
+static int qcom_cpufreq_hw_resume(struct cpufreq_policy *policy)
+{
+	struct cpufreq_freqs freqs = {};
+	bool changed;
+	int index;
+
+	/*
+	 * CPUFreq calls this before restarting the governor after s2idle.
+	 */
+	down_write(&policy->rwsem);
+	index = qcom_cpufreq_hw_resume_index(policy);
+	if (index < 0)
+		goto out;
+
+	freqs.old = policy->cur;
+	freqs.new = policy->freq_table[index].frequency;
+	changed = freqs.old != freqs.new;
+	if (changed)
+		cpufreq_freq_transition_begin(policy, &freqs);
+
+	/* Reissue the hardware vote even if the cached frequency matches. */
+	qcom_cpufreq_hw_target_index(policy, index);
+
+	if (changed)
+		cpufreq_freq_transition_end(policy, &freqs, 0);
+out:
+	up_write(&policy->rwsem);
+	return 0;
+}
+
 static unsigned long qcom_lmh_get_throttle_freq(struct qcom_cpufreq_data *data)
 {
 	unsigned int lval;
@@ -856,6 +909,7 @@ static struct cpufreq_driver cpufreq_qcom_hw_driver = {
 	.exit		= qcom_cpufreq_hw_cpu_exit,
 	.online		= qcom_cpufreq_hw_cpu_online,
 	.offline	= qcom_cpufreq_hw_cpu_offline,
+	.resume		= qcom_cpufreq_hw_resume,
 	.register_em	= cpufreq_register_em_with_opp,
 	.fast_switch    = qcom_cpufreq_hw_fast_switch,
 	.name		= "qcom-cpufreq-hw",
