@@ -770,6 +770,12 @@ static int ashmem_pin_unpin(struct ashmem_area *asma, unsigned long cmd,
 	if (PAGE_ALIGN(asma->size) < pin.offset + pin.len)
 		goto out_unlock;
 
+	/* At EOF, "everything onward" is an empty range. */
+	if (!pin.len) {
+		ret = cmd == ASHMEM_GET_PIN_STATUS ? ASHMEM_IS_PINNED : 0;
+		goto out_unlock;
+	}
+
 	pgstart = pin.offset / PAGE_SIZE;
 	pgend = pgstart + (pin.len / PAGE_SIZE) - 1;
 
