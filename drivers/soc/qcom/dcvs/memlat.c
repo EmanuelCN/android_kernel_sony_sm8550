@@ -27,6 +27,9 @@
 #include <linux/mutex.h>
 #include <linux/cpu.h>
 #include <linux/spinlock.h>
+#include <linux/freezer.h>
+#include <linux/kthread.h>
+#include <linux/seqlock.h>
 #include <trace/hooks/sched.h>
 #include <soc/qcom/dcvs.h>
 #include <soc/qcom/pmu_lib.h>
@@ -149,15 +152,21 @@ struct cpu_ctrs {
 	u64				grp_ctrs[MAX_MEMLAT_GRPS][NUM_GRP_EVS];
 };
 
+struct cpu_snapshot {
+	struct cpu_ctrs ctrs;
+	ktime_t timestamp;
+	bool idle;
+};
+
 struct cpu_stats {
-	struct cpu_ctrs			prev;
-	struct cpu_ctrs			curr;
-	struct cpu_ctrs			delta;
+	seqcount_latch_t		snapshot_seq;
+	struct cpu_snapshot		snapshots[2];
 	struct qcom_pmu_data		raw_ctrs;
-	bool				idle_sample;
-	ktime_t				sample_ts;
+	ktime_t				last_tick_sample;
+	ktime_t				last_snapshot;
 	ktime_t				last_sample_ts;
-	spinlock_t			ctrs_lock;
+	struct cpu_ctrs			prev;
+	struct cpu_ctrs			delta;
 	u32				freq_mhz;
 	u32				fe_stall_pct;
 	u32				be_stall_pct;
@@ -224,8 +233,9 @@ struct memlat_dev_data {
 	struct device			*dev;
 	struct kobject			kobj;
 	u32				common_ev_ids[NUM_COMMON_EVS];
-	struct work_struct		work;
-	struct workqueue_struct		*memlat_wq;
+	struct task_struct		*sampling_task;
+	wait_queue_head_t		sampling_wait;
+	atomic_t			sampling_pending;
 	u32				sample_ms;
 	struct hrtimer			timer;
 	ktime_t				last_update_ts;
@@ -476,7 +486,7 @@ static ssize_t store_sample_ms(struct kobject *kobj,
 	val = max(val, MIN_SAMPLE_MS);
 	val = min(val, MAX_SAMPLE_MS);
 
-	memlat_data->sample_ms = val;
+	WRITE_ONCE(memlat_data->sample_ms, val);
 
 	if (memlat_data->ops) {
 		ret = update_cpucp_sample_ms(val);
@@ -827,10 +837,24 @@ out:
 	return mem_khz;
 }
 
+static void memlat_read_snapshot(struct cpu_stats *stats, struct cpu_snapshot *snapshot)
+{
+	unsigned int seq;
+
+	do {
+		seq = read_seqcount_latch(&stats->snapshot_seq);
+		*snapshot = stats->snapshots[seq & 1];
+	} while (read_seqcount_latch_retry(&stats->snapshot_seq, seq));
+}
+
+static u64 memlat_counter_delta(u64 count, u64 previous)
+{
+	return count >= previous ? count - previous : 0;
+}
+
 static void calculate_sampling_stats(void)
 {
-	int i, grp, cpu, level = 0;
-	unsigned long flags;
+	int i, grp, cpu;
 	struct cpu_stats *stats;
 	struct cpu_ctrs *delta;
 	struct memlat_group *memlat_grp;
@@ -840,33 +864,32 @@ static void calculate_sampling_stats(void)
 	update_us = ktime_us_delta(now, memlat_data->last_update_ts);
 	memlat_data->last_update_ts = now;
 
-	local_irq_save(flags);
 	for_each_possible_cpu(cpu) {
-		stats = per_cpu(sampling_stats, cpu);
-		if (level == 0)
-			spin_lock(&stats->ctrs_lock);
-		else
-			spin_lock_nested(&stats->ctrs_lock, level);
-		level++;
-	}
+		struct cpu_snapshot snapshot;
+		u64 cycles;
 
-	for_each_possible_cpu(cpu) {
 		stats = per_cpu(sampling_stats, cpu);
-		delta = &stats->delta;
-		/* use update_us and now to synchronize idle cpus */
-		if (stats->idle_sample) {
-			delta_us = update_us;
-			stats->last_sample_ts = now;
-		} else {
-			delta_us = ktime_us_delta(stats->sample_ts,
-							stats->last_sample_ts);
-			stats->last_sample_ts = stats->sample_ts;
+		memlat_read_snapshot(stats, &snapshot);
+		if (!snapshot.timestamp || snapshot.timestamp <= stats->last_snapshot) {
+			stats->freq_mhz = 0;
+			continue;
 		}
+
+		/* Treat the first sample, or a reset PMU, as a new baseline. */
+		if (!stats->last_snapshot ||
+		    snapshot.ctrs.common_ctrs[CYC_IDX] < stats->prev.common_ctrs[CYC_IDX])
+			stats->prev = snapshot.ctrs;
+		stats->last_snapshot = snapshot.timestamp;
+
+		delta_us = snapshot.idle ? update_us :
+			ktime_us_delta(snapshot.timestamp, stats->last_sample_ts);
+		stats->last_sample_ts = snapshot.idle ? now : snapshot.timestamp;
+		delta = &stats->delta;
 		for (i = 0; i < NUM_COMMON_EVS; i++) {
 			if (!memlat_data->common_ev_ids[i])
 				continue;
-			delta->common_ctrs[i] = stats->curr.common_ctrs[i] -
-						stats->prev.common_ctrs[i];
+			delta->common_ctrs[i] = memlat_counter_delta(snapshot.ctrs.common_ctrs[i],
+							stats->prev.common_ctrs[i]);
 		}
 
 		for (grp = 0; grp < MAX_MEMLAT_GRPS; grp++) {
@@ -877,24 +900,25 @@ static void calculate_sampling_stats(void)
 				if (!memlat_grp->grp_ev_ids[i])
 					continue;
 				delta->grp_ctrs[grp][i] =
-					    stats->curr.grp_ctrs[grp][i] -
-					    stats->prev.grp_ctrs[grp][i];
+					    memlat_counter_delta(snapshot.ctrs.grp_ctrs[grp][i],
+						 stats->prev.grp_ctrs[grp][i]);
 			}
 		}
 
-		stats->freq_mhz = delta->common_ctrs[CYC_IDX] / delta_us;
-		if (!memlat_data->common_ev_ids[FE_STALL_IDX])
+		cycles = delta->common_ctrs[CYC_IDX];
+		stats->freq_mhz = delta_us > 0 ? cycles / (u64)delta_us : 0;
+		if (!cycles || !memlat_data->common_ev_ids[FE_STALL_IDX])
 			stats->fe_stall_pct = 100;
 		else
 			stats->fe_stall_pct = mult_frac(100,
 					       delta->common_ctrs[FE_STALL_IDX],
-					       delta->common_ctrs[CYC_IDX]);
-		if (!memlat_data->common_ev_ids[BE_STALL_IDX])
+							       cycles);
+		if (!cycles || !memlat_data->common_ev_ids[BE_STALL_IDX])
 			stats->be_stall_pct = 100;
 		else
 			stats->be_stall_pct = mult_frac(100,
 					       delta->common_ctrs[BE_STALL_IDX],
-					       delta->common_ctrs[CYC_IDX]);
+							       cycles);
 		for (grp = 0; grp < MAX_MEMLAT_GRPS; grp++) {
 			memlat_grp = memlat_data->groups[grp];
 			if (!memlat_grp) {
@@ -908,7 +932,8 @@ static void calculate_sampling_stats(void)
 					delta->grp_ctrs[grp][MISS_IDX];
 
 			if (!memlat_grp->grp_ev_ids[WB_IDX]
-					|| !memlat_grp->grp_ev_ids[ACC_IDX])
+					|| !memlat_grp->grp_ev_ids[ACC_IDX]
+					|| !delta->grp_ctrs[grp][ACC_IDX])
 				stats->wb_pct[grp] = 0;
 			else
 				stats->wb_pct[grp] = mult_frac(100,
@@ -924,14 +949,8 @@ static void calculate_sampling_stats(void)
 					stats->fe_stall_pct);
 
 		}
-		memcpy(&stats->prev, &stats->curr, sizeof(stats->curr));
+		stats->prev = snapshot.ctrs;
 	}
-
-	for_each_possible_cpu(cpu) {
-		stats = per_cpu(sampling_stats, cpu);
-		spin_unlock(&stats->ctrs_lock);
-	}
-	local_irq_restore(flags);
 }
 
 static inline void set_higher_freq(int *max_cpu, int cpu, u32 *max_cpufreq,
@@ -1077,7 +1096,7 @@ static void update_memlat_fp_vote(int cpu, u32 *fp_freqs)
 }
 
 /* sampling path update work */
-static void memlat_update_work(struct work_struct *work)
+static void memlat_update_votes(void)
 {
 	int i, grp, ret;
 	struct memlat_group *memlat_grp;
@@ -1124,11 +1143,30 @@ static void memlat_update_work(struct work_struct *work)
 	}
 }
 
+static int memlat_sampling_thread(void *arg)
+{
+	struct memlat_dev_data *data = arg;
+
+	set_freezable();
+	for (;;) {
+		wait_event_freezable(data->sampling_wait,
+			atomic_read(&data->sampling_pending) || kthread_should_stop());
+		if (kthread_freezable_should_stop(NULL))
+			return 0;
+
+		if (atomic_xchg(&data->sampling_pending, 0)) {
+			calculate_sampling_stats();
+			memlat_update_votes();
+		}
+	}
+}
+
 static enum hrtimer_restart memlat_hrtimer_handler(struct hrtimer *timer)
 {
-	calculate_sampling_stats();
-	queue_work(memlat_data->memlat_wq, &memlat_data->work);
+	struct memlat_dev_data *data = container_of(timer, struct memlat_dev_data, timer);
 
+	if (!atomic_xchg(&data->sampling_pending, 1))
+		wake_up(&data->sampling_wait);
 	return HRTIMER_NORESTART;
 }
 
@@ -1137,27 +1175,24 @@ static const u64 HALF_TICK_NS = (NSEC_PER_SEC / HZ) >> 1;
 static void memlat_jiffies_update_cb(void *unused, void *extra)
 {
 	ktime_t now = ktime_get();
-	s64 delta_ns = now - memlat_data->last_jiffy_ts + HALF_TICK_NS;
+	s64 delta_ns = now - READ_ONCE(memlat_data->last_jiffy_ts) + HALF_TICK_NS;
 
-	if (unlikely(!memlat_data->inited))
+	if (unlikely(!smp_load_acquire(&memlat_data->inited)))
 		return;
 
-	if (delta_ns > ms_to_ktime(memlat_data->sample_ms)) {
+	if (delta_ns > ms_to_ktime(READ_ONCE(memlat_data->sample_ms))) {
 		hrtimer_start(&memlat_data->timer, MEMLAT_UPDATE_DELAY,
 						HRTIMER_MODE_REL_PINNED);
-		memlat_data->last_jiffy_ts = now;
+		WRITE_ONCE(memlat_data->last_jiffy_ts, now);
 	}
 }
 
-/*
- * Note: must hold stats->ctrs_lock and populate stats->raw_ctrs
- * before calling this API.
- */
-static void process_raw_ctrs(struct cpu_stats *stats)
+static void memlat_publish_sample(struct cpu_stats *stats, const struct qcom_pmu_data *raw_ctrs,
+				  ktime_t timestamp, bool idle)
 {
+	struct cpu_snapshot snapshot = stats->snapshots[0];
+	struct cpu_ctrs *curr_ctrs = &snapshot.ctrs;
 	int i, grp, idx;
-	struct cpu_ctrs *curr_ctrs = &stats->curr;
-	struct qcom_pmu_data *raw_ctrs = &stats->raw_ctrs;
 	struct memlat_group *memlat_grp;
 	u32 event_id;
 	u64 ev_data;
@@ -1189,21 +1224,27 @@ static void process_raw_ctrs(struct cpu_stats *stats)
 			}
 		}
 	}
+	snapshot.timestamp = timestamp;
+	snapshot.idle = idle;
+
+	/* The local tick and idle callbacks are serialized by disabling IRQs. */
+	write_seqcount_latch_begin(&stats->snapshot_seq);
+	stats->snapshots[0] = snapshot;
+	write_seqcount_latch(&stats->snapshot_seq);
+	stats->snapshots[1] = snapshot;
+	write_seqcount_latch_end(&stats->snapshot_seq);
 }
 
 static void memlat_pmu_idle_cb(struct qcom_pmu_data *data, int cpu, int state)
 {
-	struct cpu_stats *stats = per_cpu(sampling_stats, cpu);
 	unsigned long flags;
 
-	if (unlikely(!memlat_data->inited))
+	if (!smp_load_acquire(&memlat_data->inited) || !data->num_evs)
 		return;
 
-	spin_lock_irqsave(&stats->ctrs_lock, flags);
-	memcpy(&stats->raw_ctrs, data, sizeof(*data));
-	process_raw_ctrs(stats);
-	stats->idle_sample = true;
-	spin_unlock_irqrestore(&stats->ctrs_lock, flags);
+	local_irq_save(flags);
+	memlat_publish_sample(per_cpu(sampling_stats, cpu), data, ktime_get(), true);
+	local_irq_restore(flags);
 }
 
 static struct qcom_pmu_notif_node memlat_idle_notif = {
@@ -1212,31 +1253,33 @@ static struct qcom_pmu_notif_node memlat_idle_notif = {
 
 static void memlat_sched_tick_cb(void *unused, struct rq *rq)
 {
-	int ret, cpu = smp_processor_id();
-	struct cpu_stats *stats = per_cpu(sampling_stats, cpu);
-	ktime_t now = ktime_get();
-	s64 delta_ns;
 	unsigned long flags;
+	struct cpu_stats *stats;
+	int ret, cpu;
+	ktime_t now;
+	s64 delta_ns;
 
-	if (unlikely(!memlat_data->inited))
+	if (unlikely(!smp_load_acquire(&memlat_data->inited)))
 		return;
 
-	spin_lock_irqsave(&stats->ctrs_lock, flags);
-	delta_ns = now - stats->last_sample_ts + HALF_TICK_NS;
-	if (delta_ns < ms_to_ktime(memlat_data->sample_ms))
+	local_irq_save(flags);
+	cpu = smp_processor_id();
+	stats = per_cpu(sampling_stats, cpu);
+	now = ktime_get();
+	delta_ns = now - stats->last_tick_sample + HALF_TICK_NS;
+	if (delta_ns < ms_to_ktime(READ_ONCE(memlat_data->sample_ms)))
 		goto out;
-	stats->sample_ts = now;
-	stats->idle_sample = false;
+
 	stats->raw_ctrs.num_evs = 0;
 	ret = qcom_pmu_read_all_local(&stats->raw_ctrs);
-	if (ret < 0 || stats->raw_ctrs.num_evs == 0) {
-		pr_err("error reading pmu counters on cpu%d: %d\n", cpu, ret);
+	if (ret < 0 || !stats->raw_ctrs.num_evs) {
+		pr_err_ratelimited("error reading pmu counters on cpu%d: %d\n", cpu, ret);
 		goto out;
 	}
-	process_raw_ctrs(stats);
-
+	stats->last_tick_sample = now;
+	memlat_publish_sample(stats, &stats->raw_ctrs, now, false);
 out:
-	spin_unlock_irqrestore(&stats->ctrs_lock, flags);
+	local_irq_restore(flags);
 }
 
 static int get_mask_and_mpidr_from_pdev(struct platform_device *pdev,
@@ -1330,33 +1373,68 @@ static bool memlat_grps_and_mons_inited(void)
 
 static int memlat_sampling_init(void)
 {
-	int cpu;
-	struct device *dev = memlat_data->dev;
+	struct memlat_dev_data *data = memlat_data;
 	struct cpu_stats *stats;
+	int cpu, ret;
 
 	for_each_possible_cpu(cpu) {
-		stats = devm_kzalloc(dev, sizeof(*stats), GFP_KERNEL);
-		if (!stats)
-			return -ENOMEM;
-		per_cpu(sampling_stats, cpu) = stats;
-		spin_lock_init(&stats->ctrs_lock);
+		stats = per_cpu(sampling_stats, cpu);
+		if (!stats) {
+			stats = devm_kzalloc(data->dev, sizeof(*stats), GFP_KERNEL);
+			if (!stats)
+				return -ENOMEM;
+			per_cpu(sampling_stats, cpu) = stats;
+		}
+		seqcount_latch_init(&stats->snapshot_seq);
 	}
 
-	memlat_data->memlat_wq = create_freezable_workqueue("memlat_wq");
-	if (!memlat_data->memlat_wq) {
-		dev_err(dev, "Couldn't create memlat workqueue.\n");
-		return -ENOMEM;
+	init_waitqueue_head(&data->sampling_wait);
+	atomic_set(&data->sampling_pending, 0);
+	data->last_update_ts = ktime_get();
+	hrtimer_init(&data->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+	data->timer.function = memlat_hrtimer_handler;
+
+	data->sampling_task = kthread_run(memlat_sampling_thread, data, "qcom_memlat");
+	if (IS_ERR(data->sampling_task)) {
+		ret = PTR_ERR(data->sampling_task);
+		data->sampling_task = NULL;
+		return ret;
 	}
-	INIT_WORK(&memlat_data->work, &memlat_update_work);
 
-	hrtimer_init(&memlat_data->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	memlat_data->timer.function = memlat_hrtimer_handler;
+	ret = register_trace_android_vh_scheduler_tick(memlat_sched_tick_cb, NULL);
+	if (ret)
+		goto stop_thread;
+	ret = register_trace_android_vh_jiffies_update(memlat_jiffies_update_cb, NULL);
+	if (ret)
+		goto unregister_tick;
+	ret = qcom_pmu_idle_register(&memlat_idle_notif);
+	if (!ret)
+		return 0;
 
-	register_trace_android_vh_scheduler_tick(memlat_sched_tick_cb, NULL);
-	register_trace_android_vh_jiffies_update(memlat_jiffies_update_cb, NULL);
-	qcom_pmu_idle_register(&memlat_idle_notif);
+	unregister_trace_android_vh_jiffies_update(memlat_jiffies_update_cb, NULL);
+unregister_tick:
+	unregister_trace_android_vh_scheduler_tick(memlat_sched_tick_cb, NULL);
+	tracepoint_synchronize_unregister();
+stop_thread:
+	kthread_stop(data->sampling_task);
+	data->sampling_task = NULL;
+	return ret;
+}
 
-	return 0;
+static void memlat_sampling_stop(struct memlat_dev_data *data)
+{
+	if (!data->sampling_task)
+		return;
+
+	smp_store_release(&data->inited, false);
+	qcom_pmu_idle_unregister(&memlat_idle_notif);
+	unregister_trace_android_vh_jiffies_update(memlat_jiffies_update_cb, NULL);
+	unregister_trace_android_vh_scheduler_tick(memlat_sched_tick_cb, NULL);
+	tracepoint_synchronize_unregister();
+	hrtimer_cancel(&data->timer);
+	kthread_stop(data->sampling_task);
+	data->sampling_task = NULL;
+	data->sampling_enabled = false;
 }
 
 static inline bool should_enable_memlat_fp(void)
@@ -1962,9 +2040,11 @@ static int memlat_mon_probe(struct platform_device *pdev)
 		mutex_lock(&memlat_lock);
 		if (!memlat_data->sampling_enabled) {
 			ret = memlat_sampling_init();
-			memlat_data->sampling_enabled = true;
+			memlat_data->sampling_enabled = !ret;
 		}
 		mutex_unlock(&memlat_lock);
+		if (ret)
+			goto unlock_out;
 		mon->type |= SAMPLING_MON;
 	}
 
@@ -2035,7 +2115,7 @@ static int memlat_mon_probe(struct platform_device *pdev)
 	mon->index = memlat_grp->num_inited_mons++;
 unlock_out_init:
 	if (memlat_grps_and_mons_inited()) {
-		memlat_data->inited = true;
+		smp_store_release(&memlat_data->inited, true);
 #if IS_ENABLED(CONFIG_QTI_SCMI_VENDOR_PROTOCOL)
 		scmi_dev = get_qcom_scmi_device();
 		if (IS_ERR(scmi_dev)) {
@@ -2068,7 +2148,7 @@ static int qcom_memlat_probe(struct platform_device *pdev)
 	case MEMLAT_DEV:
 		if (memlat_data) {
 			dev_err(dev, "only one memlat device allowed\n");
-			ret = -ENODEV;
+			return -ENODEV;
 		}
 		ret = memlat_dev_probe(pdev);
 		if (!ret && of_get_available_child_count(dev->of_node))
@@ -2111,8 +2191,26 @@ static const struct of_device_id memlat_match_table[] = {
 	{}
 };
 
+static void qcom_memlat_remove(struct platform_device *pdev)
+{
+	struct memlat_dev_data *data = memlat_data;
+	int cpu;
+
+	mutex_lock(&memlat_lock);
+	if (data) {
+		memlat_sampling_stop(data);
+		if (data->dev == &pdev->dev) {
+			for_each_possible_cpu(cpu)
+				per_cpu(sampling_stats, cpu) = NULL;
+			memlat_data = NULL;
+		}
+	}
+	mutex_unlock(&memlat_lock);
+}
+
 static struct platform_driver qcom_memlat_driver = {
 	.probe = qcom_memlat_probe,
+	.remove_new = qcom_memlat_remove,
 	.driver = {
 		.name = "qcom-memlat",
 		.of_match_table = memlat_match_table,
