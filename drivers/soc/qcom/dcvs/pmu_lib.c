@@ -443,7 +443,7 @@ int qcom_pmu_idle_register(struct qcom_pmu_notif_node *idle_node)
 	list_for_each_entry(tmp_node, &idle_notif_list, node)
 		if (tmp_node->idle_cb == idle_node->idle_cb)
 			goto out;
-	list_add_tail(&idle_node->node, &idle_notif_list);
+	list_add_tail_rcu(&idle_node->node, &idle_notif_list);
 out:
 	spin_unlock(&idle_list_lock);
 	return 0;
@@ -461,12 +461,14 @@ int qcom_pmu_idle_unregister(struct qcom_pmu_notif_node *idle_node)
 	spin_lock(&idle_list_lock);
 	list_for_each_entry(tmp_node, &idle_notif_list, node) {
 		if (tmp_node->idle_cb == idle_node->idle_cb) {
-			list_del(&tmp_node->node);
+			list_del_rcu(&tmp_node->node);
 			ret = 0;
 			break;
 		}
 	}
 	spin_unlock(&idle_list_lock);
+	if (!ret)
+		synchronize_rcu();
 	return ret;
 }
 EXPORT_SYMBOL_GPL(qcom_pmu_idle_unregister);
@@ -570,8 +572,10 @@ static void qcom_pmu_idle_enter_notif(void *unused, int *state,
 	pmu_data.num_evs = cnt;
 
 	/* send snapshot of pmu data to all registered idle clients */
-	list_for_each_entry(idle_node, &idle_notif_list, node)
+	rcu_read_lock();
+	list_for_each_entry_rcu(idle_node, &idle_notif_list, node)
 		idle_node->idle_cb(&pmu_data, dev->cpu, *state);
+	rcu_read_unlock();
 }
 
 static void qcom_pmu_idle_exit_notif(void *unused, int state,
