@@ -27,6 +27,9 @@
 #include <linux/mutex.h>
 #include <linux/cpu.h>
 #include <linux/spinlock.h>
+#include <linux/workqueue.h>
+#include <linux/completion.h>
+#include <linux/seqlock.h>
 #include <trace/hooks/sched.h>
 #include <soc/qcom/dcvs.h>
 #include <soc/qcom/pmu_lib.h>
@@ -149,15 +152,31 @@ struct cpu_ctrs {
 	u64				grp_ctrs[MAX_MEMLAT_GRPS][NUM_GRP_EVS];
 };
 
+struct cpu_snapshot {
+	struct cpu_ctrs ctrs;
+	ktime_t timestamp;
+	bool idle;
+};
+
+union snapshot_slots {
+	struct {
+		struct cpu_snapshot *newest;
+		struct cpu_snapshot *spare;
+	};
+	struct cpu_snapshot *slot[2];
+	u128 pair;
+};
+
 struct cpu_stats {
-	struct cpu_ctrs			prev;
-	struct cpu_ctrs			curr;
-	struct cpu_ctrs			delta;
+	union snapshot_slots		slots __aligned(16);
+	struct cpu_ctrs			producer_ctrs;
+	struct cpu_snapshot		snapshots[2];
 	struct qcom_pmu_data		raw_ctrs;
-	bool				idle_sample;
-	ktime_t				sample_ts;
 	ktime_t				last_sample_ts;
-	spinlock_t			ctrs_lock;
+	struct cpu_snapshot		history[2];
+	struct cpu_snapshot		prev;
+	struct cpu_snapshot		curr;
+	struct cpu_ctrs			delta;
 	u32				freq_mhz;
 	u32				fe_stall_pct;
 	u32				be_stall_pct;
@@ -168,6 +187,11 @@ struct cpu_stats {
 struct cpufreq_memfreq_map {
 	unsigned int			cpufreq_mhz;
 	unsigned int			memfreq_khz;
+};
+
+struct memlat_kobject {
+	struct kobject kobj;
+	struct completion released;
 };
 
 /* cur_freq is maintained by sampling algorithm only */
@@ -190,7 +214,7 @@ struct memlat_mon {
 	u32				min_freq;
 	u32				max_freq;
 	u32				cur_freq;
-	struct kobject			kobj;
+	struct memlat_kobject		sysfs;
 	bool				is_compute;
 	u32				index;
 };
@@ -217,18 +241,20 @@ struct memlat_group {
 	u32				num_mons;
 	u32				num_inited_mons;
 	struct mutex			mons_lock;
-	struct kobject			kobj;
+	struct memlat_kobject		sysfs;
 };
 
 struct memlat_dev_data {
 	struct device			*dev;
-	struct kobject			kobj;
+	struct memlat_kobject		sysfs;
 	u32				common_ev_ids[NUM_COMMON_EVS];
 	struct work_struct		work;
 	struct workqueue_struct		*memlat_wq;
 	u32				sample_ms;
 	struct hrtimer			timer;
-	ktime_t				last_update_ts;
+	seqcount_t			window_seq;
+	unsigned int			latest;
+	ktime_t				boundary[2];
 	ktime_t				last_jiffy_ts;
 	struct memlat_group		*groups[MAX_MEMLAT_GRPS];
 	int				num_grps;
@@ -236,7 +262,7 @@ struct memlat_dev_data {
 	spinlock_t			fp_agg_lock;
 	spinlock_t			fp_commit_lock;
 	bool				fp_enabled;
-	bool				sampling_enabled;
+	u32				sampling_mons;
 	bool				inited;
 /* CPUCP related struct fields */
 	const struct qcom_scmi_vendor_ops *ops;
@@ -259,8 +285,8 @@ struct qcom_memlat_attr {
 
 #define to_memlat_attr(_attr) \
 	container_of(_attr, struct qcom_memlat_attr, attr)
-#define to_memlat_mon(k) container_of(k, struct memlat_mon, kobj)
-#define to_memlat_grp(k) container_of(k, struct memlat_group, kobj)
+#define to_memlat_mon(k) container_of(k, struct memlat_mon, sysfs.kobj)
+#define to_memlat_grp(k) container_of(k, struct memlat_group, sysfs.kobj)
 
 #define MEMLAT_ATTR_RW(_name)						\
 static struct qcom_memlat_attr _name =					\
@@ -432,21 +458,30 @@ static ssize_t show_freq_map(struct kobject *kobj,
 	return cnt;
 }
 
-static int update_cpucp_sample_ms(unsigned int val)
+static bool memlat_has_cpucp_group(void)
 {
-	const struct qcom_scmi_vendor_ops *ops =  memlat_data->ops;
 	struct memlat_group *grp;
-	int i, ret;
+	int i;
 
-	if (!ops)
-		return -ENODEV;
-
+	mutex_lock(&memlat_lock);
 	for (i = 0; i < MAX_MEMLAT_GRPS; i++) {
 		grp = memlat_data->groups[i];
 		if (grp && grp->cpucp_enabled)
 			break;
 	}
-	if (i == MAX_MEMLAT_GRPS)
+	mutex_unlock(&memlat_lock);
+	return i < MAX_MEMLAT_GRPS;
+}
+
+static int update_cpucp_sample_ms(unsigned int val)
+{
+	const struct qcom_scmi_vendor_ops *ops =  memlat_data->ops;
+	int ret;
+
+	if (!ops)
+		return -ENODEV;
+
+	if (!memlat_has_cpucp_group())
 		return 0;
 
 	ret = ops->set_param(memlat_data->ph, &val,
@@ -476,7 +511,7 @@ static ssize_t store_sample_ms(struct kobject *kobj,
 	val = max(val, MIN_SAMPLE_MS);
 	val = min(val, MAX_SAMPLE_MS);
 
-	memlat_data->sample_ms = val;
+	WRITE_ONCE(memlat_data->sample_ms, val);
 
 	if (memlat_data->ops) {
 		ret = update_cpucp_sample_ms(val);
@@ -523,20 +558,14 @@ static ssize_t store_cpucp_log_level(struct kobject *kobj,
 				     struct attribute *attr, const char *buf,
 				     size_t count)
 {
-	int ret, i;
+	int ret;
 	unsigned int val;
 	const struct qcom_scmi_vendor_ops *ops =  memlat_data->ops;
-	struct memlat_group *grp;
 
 	if (!ops)
 		return -ENODEV;
 
-	for (i = 0; i < MAX_MEMLAT_GRPS; i++) {
-		grp = memlat_data->groups[i];
-		if (grp && grp->cpucp_enabled)
-			break;
-	}
-	if (i == MAX_MEMLAT_GRPS)
+	if (!memlat_has_cpucp_group())
 		return count;
 
 	ret = kstrtouint(buf, 10, &val);
@@ -785,28 +814,59 @@ static const struct sysfs_ops memlat_sysfs_ops = {
 	.store	= attr_store,
 };
 
+static void memlat_kobj_release(struct kobject *kobj)
+{
+	struct memlat_kobject *obj = container_of(kobj, struct memlat_kobject, kobj);
+
+	complete(&obj->released);
+}
+
+static void memlat_kobj_put(struct memlat_kobject *obj)
+{
+	kobject_put(&obj->kobj);
+	wait_for_completion(&obj->released);
+}
+
+static int memlat_kobj_add(struct memlat_kobject *obj, const struct kobj_type *type,
+			   struct kobject *parent, const char *name)
+{
+	int ret;
+
+	init_completion(&obj->released);
+	ret = kobject_init_and_add(&obj->kobj, type, parent, "%s", name);
+	if (ret)
+		memlat_kobj_put(obj);
+	return ret;
+}
+
+static void memlat_kobj_remove(struct memlat_kobject *obj)
+{
+	kobject_del(&obj->kobj);
+	memlat_kobj_put(obj);
+}
+
 static const struct kobj_type memlat_settings_ktype = {
 	.sysfs_ops	= &memlat_sysfs_ops,
 	.default_groups	= memlat_settings_groups,
-
+	.release	= memlat_kobj_release,
 };
 
 static const struct kobj_type memlat_mon_ktype = {
 	.sysfs_ops	= &memlat_sysfs_ops,
 	.default_groups	= memlat_mon_groups,
-
+	.release	= memlat_kobj_release,
 };
 
 static const struct kobj_type compute_mon_ktype = {
 	.sysfs_ops	= &memlat_sysfs_ops,
 	.default_groups	= compute_mon_groups,
-
+	.release	= memlat_kobj_release,
 };
 
 static const struct kobj_type memlat_grp_ktype = {
 	.sysfs_ops	= &memlat_sysfs_ops,
 	.default_groups	= memlat_grp_groups,
-
+	.release	= memlat_kobj_release,
 };
 
 static u32 cpufreq_to_memfreq(struct memlat_mon *mon, u32 cpu_mhz)
@@ -827,46 +887,117 @@ out:
 	return mem_khz;
 }
 
+/*
+ * One IRQ-serialized producer and one timer reader share two buffers.
+ * Claiming a pointer removes it from the pair until its owner returns it.
+ * A failed comparison supplies both current pointers for the retry.
+ */
+static union snapshot_slots memlat_load_slots(struct cpu_stats *stats)
+{
+	return (union snapshot_slots) {
+		.newest = READ_ONCE(stats->slots.newest),
+		.spare = READ_ONCE(stats->slots.spare),
+	};
+}
+
+static struct cpu_snapshot *memlat_take_snapshot(struct cpu_stats *stats, bool writer)
+{
+	union snapshot_slots old = memlat_load_slots(stats), new;
+	unsigned int preferred = writer ? 1 : 0, index;
+
+	do {
+		new = old;
+		index = old.slot[preferred] ? preferred : !preferred;
+		new.slot[index] = NULL;
+	} while (!try_cmpxchg128_local(&stats->slots.pair, &old.pair, new.pair));
+
+	/* Acquire the buffer after its previous owner returned it. */
+	smp_mb();
+	return old.slot[index];
+}
+
+static void memlat_return_snapshot(struct cpu_stats *stats, struct cpu_snapshot *snapshot,
+				   bool writer)
+{
+	union snapshot_slots old = memlat_load_slots(stats), new;
+
+	/* Finish reading or writing before another CPU can reuse the buffer. */
+	smp_mb();
+	do {
+		if (writer) {
+			new.newest = snapshot;
+			new.spare = old.newest ?: old.spare;
+		} else if (old.spare) {
+			new.newest = snapshot;
+			new.spare = old.spare;
+		} else {
+			new.newest = old.newest;
+			new.spare = snapshot;
+		}
+	} while (!try_cmpxchg128_local(&stats->slots.pair, &old.pair, new.pair));
+}
+
+static u64 memlat_counter_delta(u64 count, u64 previous)
+{
+	return count >= previous ? count - previous : 0;
+}
+
+/*
+ * Preserve the two most recent timer boundaries as a pair. A delayed worker
+ * uses the latest complete interval even when multiple wakeups coalesce.
+ */
+static void memlat_read_window(ktime_t *start, ktime_t *end)
+{
+	struct memlat_dev_data *data = memlat_data;
+	struct cpu_stats *stats;
+	unsigned int seq, latest;
+	int cpu;
+
+	do {
+		seq = read_seqcount_begin(&data->window_seq);
+		latest = READ_ONCE(data->latest);
+		*start = data->boundary[latest ^ 1];
+		*end = data->boundary[latest];
+		for_each_possible_cpu(cpu) {
+			stats = per_cpu(sampling_stats, cpu);
+			stats->prev = stats->history[latest ^ 1];
+			stats->curr = stats->history[latest];
+		}
+	} while (read_seqcount_retry(&data->window_seq, seq));
+}
+
 static void calculate_sampling_stats(void)
 {
-	int i, grp, cpu, level = 0;
-	unsigned long flags;
+	int i, grp, cpu;
 	struct cpu_stats *stats;
 	struct cpu_ctrs *delta;
 	struct memlat_group *memlat_grp;
-	ktime_t now = ktime_get();
-	s64 delta_us, update_us;
+	ktime_t start, end;
+	s64 delta_us;
 
-	update_us = ktime_us_delta(now, memlat_data->last_update_ts);
-	memlat_data->last_update_ts = now;
-
-	local_irq_save(flags);
+	memlat_read_window(&start, &end);
 	for_each_possible_cpu(cpu) {
-		stats = per_cpu(sampling_stats, cpu);
-		if (level == 0)
-			spin_lock(&stats->ctrs_lock);
-		else
-			spin_lock_nested(&stats->ctrs_lock, level);
-		level++;
-	}
+		const struct cpu_snapshot *prev, *curr;
+		u64 cycles;
 
-	for_each_possible_cpu(cpu) {
 		stats = per_cpu(sampling_stats, cpu);
-		delta = &stats->delta;
-		/* use update_us and now to synchronize idle cpus */
-		if (stats->idle_sample) {
-			delta_us = update_us;
-			stats->last_sample_ts = now;
-		} else {
-			delta_us = ktime_us_delta(stats->sample_ts,
-							stats->last_sample_ts);
-			stats->last_sample_ts = stats->sample_ts;
+		prev = &stats->prev;
+		curr = &stats->curr;
+		if (!prev->timestamp || curr->timestamp <= prev->timestamp ||
+		    curr->ctrs.common_ctrs[CYC_IDX] < prev->ctrs.common_ctrs[CYC_IDX]) {
+			stats->freq_mhz = 0;
+			continue;
 		}
+
+		/* Stock averages idle samples across the whole timer interval. */
+		delta_us = curr->idle ? ktime_us_delta(end, start) :
+			ktime_us_delta(curr->timestamp, prev->idle ? start : prev->timestamp);
+		delta = &stats->delta;
 		for (i = 0; i < NUM_COMMON_EVS; i++) {
 			if (!memlat_data->common_ev_ids[i])
 				continue;
-			delta->common_ctrs[i] = stats->curr.common_ctrs[i] -
-						stats->prev.common_ctrs[i];
+			delta->common_ctrs[i] = memlat_counter_delta(curr->ctrs.common_ctrs[i],
+							prev->ctrs.common_ctrs[i]);
 		}
 
 		for (grp = 0; grp < MAX_MEMLAT_GRPS; grp++) {
@@ -877,24 +1008,25 @@ static void calculate_sampling_stats(void)
 				if (!memlat_grp->grp_ev_ids[i])
 					continue;
 				delta->grp_ctrs[grp][i] =
-					    stats->curr.grp_ctrs[grp][i] -
-					    stats->prev.grp_ctrs[grp][i];
+					    memlat_counter_delta(curr->ctrs.grp_ctrs[grp][i],
+						 prev->ctrs.grp_ctrs[grp][i]);
 			}
 		}
 
-		stats->freq_mhz = delta->common_ctrs[CYC_IDX] / delta_us;
-		if (!memlat_data->common_ev_ids[FE_STALL_IDX])
+		cycles = delta->common_ctrs[CYC_IDX];
+		stats->freq_mhz = delta_us > 0 ? cycles / (u64)delta_us : 0;
+		if (!cycles || !memlat_data->common_ev_ids[FE_STALL_IDX])
 			stats->fe_stall_pct = 100;
 		else
 			stats->fe_stall_pct = mult_frac(100,
 					       delta->common_ctrs[FE_STALL_IDX],
-					       delta->common_ctrs[CYC_IDX]);
-		if (!memlat_data->common_ev_ids[BE_STALL_IDX])
+							       cycles);
+		if (!cycles || !memlat_data->common_ev_ids[BE_STALL_IDX])
 			stats->be_stall_pct = 100;
 		else
 			stats->be_stall_pct = mult_frac(100,
 					       delta->common_ctrs[BE_STALL_IDX],
-					       delta->common_ctrs[CYC_IDX]);
+							       cycles);
 		for (grp = 0; grp < MAX_MEMLAT_GRPS; grp++) {
 			memlat_grp = memlat_data->groups[grp];
 			if (!memlat_grp) {
@@ -908,7 +1040,8 @@ static void calculate_sampling_stats(void)
 					delta->grp_ctrs[grp][MISS_IDX];
 
 			if (!memlat_grp->grp_ev_ids[WB_IDX]
-					|| !memlat_grp->grp_ev_ids[ACC_IDX])
+					|| !memlat_grp->grp_ev_ids[ACC_IDX]
+					|| !delta->grp_ctrs[grp][ACC_IDX])
 				stats->wb_pct[grp] = 0;
 			else
 				stats->wb_pct[grp] = mult_frac(100,
@@ -924,14 +1057,7 @@ static void calculate_sampling_stats(void)
 					stats->fe_stall_pct);
 
 		}
-		memcpy(&stats->prev, &stats->curr, sizeof(stats->curr));
 	}
-
-	for_each_possible_cpu(cpu) {
-		stats = per_cpu(sampling_stats, cpu);
-		spin_unlock(&stats->ctrs_lock);
-	}
-	local_irq_restore(flags);
 }
 
 static inline void set_higher_freq(int *max_cpu, int cpu, u32 *max_cpufreq,
@@ -1085,6 +1211,8 @@ static void memlat_update_work(struct work_struct *work)
 	struct dcvs_freq new_freq;
 	u32 max_freqs[MAX_MEMLAT_GRPS] = { 0 };
 
+	calculate_sampling_stats();
+
 	/* aggregate mons to calculate max freq per memlat_group */
 	for (grp = 0; grp < MAX_MEMLAT_GRPS; grp++) {
 		memlat_grp = memlat_data->groups[grp];
@@ -1126,9 +1254,29 @@ static void memlat_update_work(struct work_struct *work)
 
 static enum hrtimer_restart memlat_hrtimer_handler(struct hrtimer *timer)
 {
-	calculate_sampling_stats();
-	queue_work(memlat_data->memlat_wq, &memlat_data->work);
+	struct memlat_dev_data *data = container_of(timer, struct memlat_dev_data, timer);
+	struct cpu_snapshot *slot;
+	struct cpu_stats *stats;
+	unsigned int next = data->latest ^ 1;
+	ktime_t now = ktime_get();
+	int cpu;
 
+	/* The timer serializes writers. Keep the seqcount writer nonpreemptible. */
+	preempt_disable();
+	write_seqcount_begin(&data->window_seq);
+	data->boundary[next] = now;
+	for_each_possible_cpu(cpu) {
+		stats = per_cpu(sampling_stats, cpu);
+		slot = memlat_take_snapshot(stats, false);
+		stats->history[next] = *slot;
+		WRITE_ONCE(stats->last_sample_ts, slot->idle ? now : slot->timestamp);
+		memlat_return_snapshot(stats, slot, false);
+	}
+	WRITE_ONCE(data->latest, next);
+	write_seqcount_end(&data->window_seq);
+	preempt_enable();
+
+	queue_work(data->memlat_wq, &data->work);
 	return HRTIMER_NORESTART;
 }
 
@@ -1137,27 +1285,24 @@ static const u64 HALF_TICK_NS = (NSEC_PER_SEC / HZ) >> 1;
 static void memlat_jiffies_update_cb(void *unused, void *extra)
 {
 	ktime_t now = ktime_get();
-	s64 delta_ns = now - memlat_data->last_jiffy_ts + HALF_TICK_NS;
+	s64 delta_ns = now - READ_ONCE(memlat_data->last_jiffy_ts) + HALF_TICK_NS;
 
-	if (unlikely(!memlat_data->inited))
+	if (unlikely(!smp_load_acquire(&memlat_data->inited)))
 		return;
 
-	if (delta_ns > ms_to_ktime(memlat_data->sample_ms)) {
+	if (delta_ns > ms_to_ktime(READ_ONCE(memlat_data->sample_ms))) {
 		hrtimer_start(&memlat_data->timer, MEMLAT_UPDATE_DELAY,
 						HRTIMER_MODE_REL_PINNED);
-		memlat_data->last_jiffy_ts = now;
+		WRITE_ONCE(memlat_data->last_jiffy_ts, now);
 	}
 }
 
-/*
- * Note: must hold stats->ctrs_lock and populate stats->raw_ctrs
- * before calling this API.
- */
-static void process_raw_ctrs(struct cpu_stats *stats)
+static void memlat_publish_sample(struct cpu_stats *stats, const struct qcom_pmu_data *raw_ctrs,
+				  ktime_t timestamp, bool idle)
 {
+	struct cpu_snapshot *snapshot;
+	struct cpu_ctrs *curr_ctrs = &stats->producer_ctrs;
 	int i, grp, idx;
-	struct cpu_ctrs *curr_ctrs = &stats->curr;
-	struct qcom_pmu_data *raw_ctrs = &stats->raw_ctrs;
 	struct memlat_group *memlat_grp;
 	u32 event_id;
 	u64 ev_data;
@@ -1189,21 +1334,23 @@ static void process_raw_ctrs(struct cpu_stats *stats)
 			}
 		}
 	}
+	snapshot = memlat_take_snapshot(stats, true);
+	snapshot->ctrs = *curr_ctrs;
+	snapshot->timestamp = timestamp;
+	snapshot->idle = idle;
+	memlat_return_snapshot(stats, snapshot, true);
 }
 
 static void memlat_pmu_idle_cb(struct qcom_pmu_data *data, int cpu, int state)
 {
-	struct cpu_stats *stats = per_cpu(sampling_stats, cpu);
 	unsigned long flags;
 
-	if (unlikely(!memlat_data->inited))
+	if (!smp_load_acquire(&memlat_data->inited) || !data->num_evs)
 		return;
 
-	spin_lock_irqsave(&stats->ctrs_lock, flags);
-	memcpy(&stats->raw_ctrs, data, sizeof(*data));
-	process_raw_ctrs(stats);
-	stats->idle_sample = true;
-	spin_unlock_irqrestore(&stats->ctrs_lock, flags);
+	local_irq_save(flags);
+	memlat_publish_sample(per_cpu(sampling_stats, cpu), data, ktime_get(), true);
+	local_irq_restore(flags);
 }
 
 static struct qcom_pmu_notif_node memlat_idle_notif = {
@@ -1212,31 +1359,32 @@ static struct qcom_pmu_notif_node memlat_idle_notif = {
 
 static void memlat_sched_tick_cb(void *unused, struct rq *rq)
 {
-	int ret, cpu = smp_processor_id();
-	struct cpu_stats *stats = per_cpu(sampling_stats, cpu);
-	ktime_t now = ktime_get();
-	s64 delta_ns;
 	unsigned long flags;
+	struct cpu_stats *stats;
+	int ret, cpu;
+	ktime_t now;
+	s64 delta_ns;
 
-	if (unlikely(!memlat_data->inited))
+	if (unlikely(!smp_load_acquire(&memlat_data->inited)))
 		return;
 
-	spin_lock_irqsave(&stats->ctrs_lock, flags);
-	delta_ns = now - stats->last_sample_ts + HALF_TICK_NS;
-	if (delta_ns < ms_to_ktime(memlat_data->sample_ms))
+	local_irq_save(flags);
+	cpu = smp_processor_id();
+	stats = per_cpu(sampling_stats, cpu);
+	now = ktime_get();
+	delta_ns = now - READ_ONCE(stats->last_sample_ts) + HALF_TICK_NS;
+	if (delta_ns < ms_to_ktime(READ_ONCE(memlat_data->sample_ms)))
 		goto out;
-	stats->sample_ts = now;
-	stats->idle_sample = false;
+
 	stats->raw_ctrs.num_evs = 0;
 	ret = qcom_pmu_read_all_local(&stats->raw_ctrs);
-	if (ret < 0 || stats->raw_ctrs.num_evs == 0) {
-		pr_err("error reading pmu counters on cpu%d: %d\n", cpu, ret);
+	if (ret < 0 || !stats->raw_ctrs.num_evs) {
+		pr_err_ratelimited("error reading pmu counters on cpu%d: %d\n", cpu, ret);
 		goto out;
 	}
-	process_raw_ctrs(stats);
-
+	memlat_publish_sample(stats, &stats->raw_ctrs, now, false);
 out:
-	spin_unlock_irqrestore(&stats->ctrs_lock, flags);
+	local_irq_restore(flags);
 }
 
 static int get_mask_and_mpidr_from_pdev(struct platform_device *pdev,
@@ -1330,33 +1478,67 @@ static bool memlat_grps_and_mons_inited(void)
 
 static int memlat_sampling_init(void)
 {
-	int cpu;
-	struct device *dev = memlat_data->dev;
+	struct memlat_dev_data *data = memlat_data;
 	struct cpu_stats *stats;
+	int cpu, ret;
 
 	for_each_possible_cpu(cpu) {
-		stats = devm_kzalloc(dev, sizeof(*stats), GFP_KERNEL);
-		if (!stats)
-			return -ENOMEM;
-		per_cpu(sampling_stats, cpu) = stats;
-		spin_lock_init(&stats->ctrs_lock);
+		stats = per_cpu(sampling_stats, cpu);
+		if (!stats) {
+			stats = devm_kzalloc(data->dev, sizeof(*stats), GFP_KERNEL);
+			if (!stats)
+				return -ENOMEM;
+			per_cpu(sampling_stats, cpu) = stats;
+		} else {
+			memset(stats, 0, sizeof(*stats));
+		}
+		stats->slots.newest = &stats->snapshots[0];
+		stats->slots.spare = &stats->snapshots[1];
 	}
 
-	memlat_data->memlat_wq = create_freezable_workqueue("memlat_wq");
-	if (!memlat_data->memlat_wq) {
-		dev_err(dev, "Couldn't create memlat workqueue.\n");
+	seqcount_init(&data->window_seq);
+	hrtimer_init(&data->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+	data->timer.function = memlat_hrtimer_handler;
+
+	data->memlat_wq = create_freezable_workqueue("memlat_wq");
+	if (!data->memlat_wq)
 		return -ENOMEM;
-	}
-	INIT_WORK(&memlat_data->work, &memlat_update_work);
+	INIT_WORK(&data->work, memlat_update_work);
 
-	hrtimer_init(&memlat_data->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	memlat_data->timer.function = memlat_hrtimer_handler;
+	ret = register_trace_android_vh_scheduler_tick(memlat_sched_tick_cb, NULL);
+	if (ret)
+		goto destroy_wq;
+	ret = register_trace_android_vh_jiffies_update(memlat_jiffies_update_cb, NULL);
+	if (ret)
+		goto unregister_tick;
+	ret = qcom_pmu_idle_register(&memlat_idle_notif);
+	if (!ret)
+		return 0;
 
-	register_trace_android_vh_scheduler_tick(memlat_sched_tick_cb, NULL);
-	register_trace_android_vh_jiffies_update(memlat_jiffies_update_cb, NULL);
-	qcom_pmu_idle_register(&memlat_idle_notif);
+	unregister_trace_android_vh_jiffies_update(memlat_jiffies_update_cb, NULL);
+unregister_tick:
+	unregister_trace_android_vh_scheduler_tick(memlat_sched_tick_cb, NULL);
+	tracepoint_synchronize_unregister();
+destroy_wq:
+	destroy_workqueue(data->memlat_wq);
+	data->memlat_wq = NULL;
+	return ret;
+}
 
-	return 0;
+static void memlat_sampling_stop(struct memlat_dev_data *data)
+{
+	smp_store_release(&data->inited, false);
+	if (!data->memlat_wq)
+		return;
+
+	qcom_pmu_idle_unregister(&memlat_idle_notif);
+	unregister_trace_android_vh_jiffies_update(memlat_jiffies_update_cb, NULL);
+	unregister_trace_android_vh_scheduler_tick(memlat_sched_tick_cb, NULL);
+	tracepoint_synchronize_unregister();
+	hrtimer_cancel(&data->timer);
+	cancel_work_sync(&data->work);
+	destroy_workqueue(data->memlat_wq);
+	data->memlat_wq = NULL;
 }
 
 static inline bool should_enable_memlat_fp(void)
@@ -1747,17 +1929,25 @@ static int memlat_dev_probe(struct platform_device *pdev)
 		dev_err(dev, "error getting kobj from qcom_dcvs: %d\n", ret);
 		return ret;
 	}
-	ret = kobject_init_and_add(&dev_data->kobj, &memlat_settings_ktype,
+	memlat_data = dev_data;
+	ret = memlat_kobj_add(&dev_data->sysfs, &memlat_settings_ktype,
 					dcvs_kobj, "memlat_settings");
 	if (ret < 0) {
 		dev_err(dev, "failed to init memlat settings kobj: %d\n", ret);
-		kobject_put(&dev_data->kobj);
+		memlat_data = NULL;
 		return ret;
 	}
 
-	memlat_data = dev_data;
-
 	return 0;
+}
+
+static void memlat_unregister_voter(void *arg)
+{
+	struct memlat_group *grp = arg;
+	const char *name = grp->sampling_path_type == DCVS_FAST_PATH ?
+			   FP_NAME : dev_name(grp->dev);
+
+	qcom_dcvs_unregister_voter(name, grp->hw_type, grp->sampling_path_type);
 }
 
 static int memlat_grp_probe(struct platform_device *pdev)
@@ -1823,6 +2013,11 @@ static int memlat_grp_probe(struct platform_device *pdev)
 			return ret;
 		}
 		memlat_grp->sampling_path_type = path_type;
+		ret = devm_add_action_or_reset(dev, memlat_unregister_voter, memlat_grp);
+		if (ret) {
+			of_node_put(of_node);
+			return ret;
+		}
 	} else
 		memlat_grp->sampling_path_type = NUM_DCVS_PATHS;
 
@@ -1904,8 +2099,10 @@ static int memlat_grp_probe(struct platform_device *pdev)
 		}
 	}
 
-	ret = kobject_init_and_add(&memlat_grp->kobj, &memlat_grp_ktype,
+	ret = memlat_kobj_add(&memlat_grp->sysfs, &memlat_grp_ktype,
 				memlat_grp->dcvs_kobj, "memlat");
+	if (ret)
+		return ret;
 
 	mutex_lock(&memlat_lock);
 	memlat_data->num_inited_grps++;
@@ -1929,7 +2126,7 @@ static int memlat_mon_probe(struct platform_device *pdev)
 	struct memlat_group *memlat_grp;
 	struct memlat_mon *mon;
 	struct device_node *of_tbl_node, *of_node = dev->of_node;
-	u32 num_cpus;
+	u32 index;
 #if IS_ENABLED(CONFIG_QTI_SCMI_VENDOR_PROTOCOL)
 	int cpucp_ret = 0;
 	struct scmi_device *scmi_dev;
@@ -1945,28 +2142,27 @@ static int memlat_mon_probe(struct platform_device *pdev)
 	}
 
 	mutex_lock(&memlat_grp->mons_lock);
-	mon = &memlat_grp->mons[memlat_grp->num_inited_mons];
+	for (index = 0; index < memlat_grp->num_mons; index++)
+		if (!memlat_grp->mons[index].dev)
+			break;
+	if (index == memlat_grp->num_mons) {
+		mutex_unlock(&memlat_grp->mons_lock);
+		return -ENOSPC;
+	}
+	mon = &memlat_grp->mons[index];
+	memset(mon, 0, sizeof(*mon));
 	mon->memlat_grp = memlat_grp;
-	mon->dev = dev;
 
 	if (get_mask_and_mpidr_from_pdev(pdev, &mon->cpus, &mon->cpus_mpidr)) {
 		dev_err(dev, "Mon missing cpulist\n");
 		ret = -ENODEV;
+		mutex_lock(&memlat_lock);
 		memlat_grp->num_mons--;
 		goto unlock_out_init;
 	}
 
-	num_cpus = cpumask_weight(&mon->cpus);
-
-	if (of_property_read_bool(dev->of_node, "qcom,sampling-enabled")) {
-		mutex_lock(&memlat_lock);
-		if (!memlat_data->sampling_enabled) {
-			ret = memlat_sampling_init();
-			memlat_data->sampling_enabled = true;
-		}
-		mutex_unlock(&memlat_lock);
+	if (of_property_read_bool(dev->of_node, "qcom,sampling-enabled"))
 		mon->type |= SAMPLING_MON;
-	}
 
 	if (of_property_read_bool(dev->of_node, "qcom,threadlat-enabled"))
 		mon->type |= THREADLAT_MON;
@@ -2019,23 +2215,34 @@ static int memlat_mon_probe(struct platform_device *pdev)
 	mon->min_freq = memlat_grp->hw_min_freq;
 	mon->max_freq = memlat_grp->hw_max_freq;
 	mon->cur_freq = mon->min_freq;
+	mon->index = index;
 
-	if (mon->is_compute)
-		ret = kobject_init_and_add(&mon->kobj, &compute_mon_ktype,
-					memlat_grp->dcvs_kobj, dev_name(dev));
-	else
-		ret = kobject_init_and_add(&mon->kobj, &memlat_mon_ktype,
-					memlat_grp->dcvs_kobj, dev_name(dev));
-	if (ret < 0) {
+	ret = memlat_kobj_add(&mon->sysfs, mon->is_compute ? &compute_mon_ktype :
+			      &memlat_mon_ktype, memlat_grp->dcvs_kobj, dev_name(dev));
+	if (ret) {
 		dev_err(dev, "failed to init memlat mon kobj: %d\n", ret);
-		kobject_put(&mon->kobj);
 		goto unlock_out;
 	}
 
-	mon->index = memlat_grp->num_inited_mons++;
+	mutex_lock(&memlat_lock);
+	if (!memlat_data->memlat_wq &&
+	    (memlat_data->sampling_mons || (mon->type & SAMPLING_MON))) {
+		ret = memlat_sampling_init();
+		if (ret) {
+			mutex_unlock(&memlat_lock);
+			memlat_kobj_remove(&mon->sysfs);
+			goto unlock_out;
+		}
+	}
+	platform_set_drvdata(pdev, mon);
+	mon->dev = dev;
+	if (mon->type & SAMPLING_MON)
+		memlat_data->sampling_mons++;
+	memlat_grp->num_inited_mons++;
 unlock_out_init:
 	if (memlat_grps_and_mons_inited()) {
-		memlat_data->inited = true;
+		smp_store_release(&memlat_data->inited, true);
+		mutex_unlock(&memlat_lock);
 #if IS_ENABLED(CONFIG_QTI_SCMI_VENDOR_PROTOCOL)
 		scmi_dev = get_qcom_scmi_device();
 		if (IS_ERR(scmi_dev)) {
@@ -2047,6 +2254,8 @@ unlock_out_init:
 				dev_err(dev, "Err during cpucp_memlat_init: %d\n", cpucp_ret);
 		}
 #endif
+	} else {
+		mutex_unlock(&memlat_lock);
 	}
 
 unlock_out:
@@ -2068,7 +2277,7 @@ static int qcom_memlat_probe(struct platform_device *pdev)
 	case MEMLAT_DEV:
 		if (memlat_data) {
 			dev_err(dev, "only one memlat device allowed\n");
-			ret = -ENODEV;
+			return -ENODEV;
 		}
 		ret = memlat_dev_probe(pdev);
 		if (!ret && of_get_available_child_count(dev->of_node))
@@ -2111,8 +2320,56 @@ static const struct of_device_id memlat_match_table[] = {
 	{}
 };
 
+static void qcom_memlat_remove(struct platform_device *pdev)
+{
+	const struct memlat_spec *spec = of_device_get_match_data(&pdev->dev);
+	struct memlat_group *grp;
+	struct memlat_mon *mon;
+	int cpu;
+
+	switch (spec->type) {
+	case MEMLAT_DEV:
+		mutex_lock(&memlat_lock);
+		memlat_sampling_stop(memlat_data);
+		mutex_unlock(&memlat_lock);
+		memlat_kobj_remove(&memlat_data->sysfs);
+		of_platform_depopulate(&pdev->dev);
+		for_each_possible_cpu(cpu)
+			per_cpu(sampling_stats, cpu) = NULL;
+		memlat_data = NULL;
+		break;
+	case MEMLAT_GRP:
+		grp = platform_get_drvdata(pdev);
+		mutex_lock(&memlat_lock);
+		memlat_sampling_stop(memlat_data);
+		memlat_data->groups[grp->hw_type] = NULL;
+		memlat_data->num_inited_grps--;
+		mutex_unlock(&memlat_lock);
+		of_platform_depopulate(&pdev->dev);
+		memlat_kobj_remove(&grp->sysfs);
+		break;
+	case MEMLAT_MON:
+		mon = platform_get_drvdata(pdev);
+		grp = mon->memlat_grp;
+		mutex_lock(&grp->mons_lock);
+		mutex_lock(&memlat_lock);
+		memlat_sampling_stop(memlat_data);
+		grp->num_inited_mons--;
+		if (mon->type & SAMPLING_MON)
+			memlat_data->sampling_mons--;
+		mutex_unlock(&memlat_lock);
+		memlat_kobj_remove(&mon->sysfs);
+		mon->dev = NULL;
+		mutex_unlock(&grp->mons_lock);
+		break;
+	default:
+		break;
+	}
+}
+
 static struct platform_driver qcom_memlat_driver = {
 	.probe = qcom_memlat_probe,
+	.remove_new = qcom_memlat_remove,
 	.driver = {
 		.name = "qcom-memlat",
 		.of_match_table = memlat_match_table,
