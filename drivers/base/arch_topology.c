@@ -6,6 +6,7 @@
  * Written by: Juri Lelli, ARM Ltd.
  */
 
+#include <linux/fie.h>
 #include <linux/acpi.h>
 #include <linux/cacheinfo.h>
 #include <linux/cleanup.h>
@@ -170,7 +171,8 @@ void topology_set_freq_scale(const struct cpumask *cpus, unsigned long cur_freq,
 	trace_android_vh_arch_set_freq_scale(cpus, cur_freq, max_freq, &scale);
 
 	for_each_cpu(i, cpus)
-		per_cpu(arch_freq_scale, i) = scale;
+		if (!fie_cpu_enabled(i))
+			WRITE_ONCE(per_cpu(arch_freq_scale, i), scale);
 }
 
 DEFINE_PER_CPU(unsigned long, arch_min_freq_scale);
