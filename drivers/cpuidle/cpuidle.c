@@ -8,6 +8,7 @@
  * This code is licenced under the GPL.
  */
 
+#include <linux/fie.h>
 #include "linux/percpu-defs.h"
 #include <linux/clockchips.h>
 #include <linux/kernel.h>
@@ -286,6 +287,7 @@ noinstr int cpuidle_enter_state(struct cpuidle_device *dev,
 	trace_cpu_idle(index, dev->cpu);
 	time_start = ns_to_ktime(local_clock_noinstr());
 
+	fie_cpu_idle(true);
 	stop_critical_timings();
 	if (!(target_state->flags & CPUIDLE_FLAG_RCU_IDLE)) {
 		ct_cpuidle_enter();
@@ -319,6 +321,7 @@ noinstr int cpuidle_enter_state(struct cpuidle_device *dev,
 	sched_clock_idle_wakeup_event();
 	time_end = ns_to_ktime(local_clock_noinstr());
 	trace_cpu_idle(PWR_EVENT_EXIT, dev->cpu);
+	fie_cpu_idle(false);
 	trace_android_vh_cpu_idle_exit(entered_state, dev);
 
 	/* The cpu is no longer idle or about to enter idle. */

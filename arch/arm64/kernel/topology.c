@@ -11,6 +11,7 @@
  * for more details.
  */
 
+#include <linux/fie.h>
 #include <linux/acpi.h>
 #include <linux/arch_topology.h>
 #include <linux/cacheinfo.h>
@@ -120,6 +121,9 @@ static void amu_scale_freq_tick(void)
 	u64 prev_core_cnt, prev_const_cnt;
 	u64 core_cnt, const_cnt, scale;
 	bool use_amu_fie = true;
+
+	if (fie_cpu_enabled(smp_processor_id()))
+		return;
 
 	trace_android_vh_use_amu_fie(&use_amu_fie);
 	if(!use_amu_fie)
