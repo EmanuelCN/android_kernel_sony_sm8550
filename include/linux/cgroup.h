@@ -46,6 +46,8 @@ struct kernel_clone_args;
 #define CSS_TASK_ITER_PROCS		(1U << 0)
 /* walk all threaded css_sets in the domain */
 #define CSS_TASK_ITER_THREADED		(1U << 1)
+/* include exiting tasks */
+#define CSS_TASK_ITER_WITH_DEAD		(1U << 2)
 
 /* internal flags */
 #define CSS_TASK_ITER_SKIPPED		(1U << 16)
