@@ -11,8 +11,10 @@ struct rq;
 
 #ifdef CONFIG_ARM64
 void fie_update_rq_clock(struct rq *rq);
+void fie_init_cpu_domain(const struct cpumask *cpus, unsigned int max_freq);
 #else
 static inline void fie_update_rq_clock(struct rq *rq) { }
+static inline void fie_init_cpu_domain(const struct cpumask *cpus, unsigned int max_freq) { }
 #endif
 
 #endif /* _FIE_H_ */
