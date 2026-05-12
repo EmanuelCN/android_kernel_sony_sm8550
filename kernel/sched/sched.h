@@ -2463,6 +2463,14 @@ struct sched_class {
 	 */
 	void (*wakeup_preempt)(struct rq *rq, struct task_struct *p, int flags);
 
+	/*
+	 * schedule/pick_next_task/prev_balance: rq->lock
+	 */
+	int (*balance)(struct rq *rq, struct rq_flags *rf);
+
+	/*
+	 * schedule/pick_next_task: rq->lock
+	 */
 	struct task_struct *(*pick_task)(struct rq *rq, struct rq_flags *rf);
 
 	/*
@@ -2472,7 +2480,6 @@ struct sched_class {
 	void (*put_prev_task)(struct rq *rq, struct task_struct *p, struct task_struct *next);
 	void (*set_next_task)(struct rq *rq, struct task_struct *p, bool first);
 
-	int (*balance)(struct rq *rq, struct task_struct *prev, struct rq_flags *rf);
 	/*
 	 * select_task_rq: p->pi_lock
 	 * sched_exec: p->pi_lock
