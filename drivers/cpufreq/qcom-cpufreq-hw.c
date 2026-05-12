@@ -4,6 +4,7 @@
  * Copyright (c) 2023, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
+#include <linux/fie.h>
 #include <linux/bitfield.h>
 #include <linux/cpufreq.h>
 #include <linux/init.h>
@@ -805,6 +806,7 @@ static int qcom_cpufreq_hw_cpu_exit(struct cpufreq_policy *policy)
 	struct device *cpu_dev = get_cpu_device(policy->cpu);
 
 	qcom_cpufreq_hw_lmh_exit(policy->driver_data);
+	fie_exit_cpu_domain(policy->related_cpus);
 	dev_pm_opp_remove_all_dynamic(cpu_dev);
 	dev_pm_opp_of_cpumask_remove_table(policy->related_cpus);
 	kfree(policy->freq_table);
@@ -815,6 +817,8 @@ static int qcom_cpufreq_hw_cpu_exit(struct cpufreq_policy *policy)
 static void qcom_cpufreq_ready(struct cpufreq_policy *policy)
 {
 	struct qcom_cpufreq_data *data = policy->driver_data;
+
+	fie_init_cpu_domain(policy->related_cpus, policy->cpuinfo.max_freq);
 
 	if (data->throttle_irq >= 0)
 		enable_irq(data->throttle_irq);
