@@ -196,8 +196,11 @@ static int qcom_cpufreq_hw_target_index(struct cpufreq_policy *policy,
 	struct qcom_cpufreq_data *data = policy->driver_data;
 	const struct qcom_cpufreq_soc_data *soc_data = data->soc_data;
 	unsigned long freq = policy->freq_table[index].frequency;
+	unsigned long flags;
 	unsigned int i;
 
+	/* Keep the FIE timestamp close to the hardware vote. */
+	local_irq_save(flags);
 	if (soc_data->perf_lock_support) {
 		if (data->pdmem_base)
 			writel_relaxed(index, data->pdmem_base);
@@ -208,6 +211,9 @@ static int qcom_cpufreq_hw_target_index(struct cpufreq_policy *policy,
 	if (data->per_core_dcvs)
 		for (i = 1; i < cpumask_weight(policy->related_cpus); i++)
 			writel_relaxed(index, data->base + soc_data->reg_perf_state + i * 4);
+
+	fie_rate_set(policy->cpu, freq);
+	local_irq_restore(flags);
 
 	if (icc_scaling_enabled)
 		qcom_cpufreq_set_bw(policy, freq);
@@ -281,7 +287,10 @@ static unsigned int qcom_cpufreq_hw_fast_switch(struct cpufreq_policy *policy,
 		for (i = 1; i < cpumask_weight(policy->related_cpus); i++)
 			writel_relaxed(index, data->base + soc_data->reg_perf_state + i * 4);
 
-	return policy->freq_table[index].frequency;
+	target_freq = policy->freq_table[index].frequency;
+	fie_rate_set(policy->cpu, target_freq);
+
+	return target_freq;
 }
 
 static int qcom_cpufreq_hw_read_lut(struct device *cpu_dev,
