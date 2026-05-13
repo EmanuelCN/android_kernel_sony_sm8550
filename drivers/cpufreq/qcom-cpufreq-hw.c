@@ -209,6 +209,8 @@ static int qcom_cpufreq_hw_target_index(struct cpufreq_policy *policy,
 		for (i = 1; i < cpumask_weight(policy->related_cpus); i++)
 			writel_relaxed(index, data->base + soc_data->reg_perf_state + i * 4);
 
+	fie_rate_set(cpumask_first(policy->related_cpus), freq);
+
 	if (icc_scaling_enabled)
 		qcom_cpufreq_set_bw(policy, freq);
 
@@ -281,7 +283,10 @@ static unsigned int qcom_cpufreq_hw_fast_switch(struct cpufreq_policy *policy,
 		for (i = 1; i < cpumask_weight(policy->related_cpus); i++)
 			writel_relaxed(index, data->base + soc_data->reg_perf_state + i * 4);
 
-	return policy->freq_table[index].frequency;
+	target_freq = policy->freq_table[index].frequency;
+	fie_rate_set(cpumask_first(policy->related_cpus), target_freq);
+
+	return target_freq;
 }
 
 static int qcom_cpufreq_hw_read_lut(struct device *cpu_dev,
@@ -643,6 +648,8 @@ static int qcom_cpufreq_hw_cpu_offline(struct cpufreq_policy *policy)
 {
 	struct qcom_cpufreq_data *data = policy->driver_data;
 
+	fie_rate_set(cpumask_first(policy->related_cpus), 0);
+
 	if (data->throttle_irq <= 0)
 		return 0;
 
@@ -818,7 +825,9 @@ static void qcom_cpufreq_ready(struct cpufreq_policy *policy)
 {
 	struct qcom_cpufreq_data *data = policy->driver_data;
 
-	fie_init_cpu_domain(policy->related_cpus, policy->cpuinfo.max_freq);
+	fie_init_cpu_domain(policy->related_cpus, policy->cpuinfo.max_freq,
+			    data->last_non_boost_freq);
+	fie_rate_set(cpumask_first(policy->related_cpus), policy->cur);
 
 	if (data->throttle_irq >= 0)
 		enable_irq(data->throttle_irq);
