@@ -5,6 +5,7 @@
 
 #include <linux/cpuhotplug.h>
 #include <linux/fie.h>
+#include <linux/topology.h>
 #include <linux/units.h>
 #include <asm/arch_timer.h>
 #include <asm/cpufeature.h>
@@ -24,6 +25,9 @@ struct fie_cpu {
 	raw_spinlock_t lock;
 	struct fie_sample prev;
 	struct fie_sample window;
+	struct fie_sample throttle_window;
+	u64 last_count;
+	u64 window_start;
 	bool use_timer;
 	bool initialized;
 	bool idle;
@@ -33,15 +37,25 @@ struct fie_cpu {
 
 struct fie_domain {
 	struct fie_cpu __percpu *samples;
+	struct cpumask cpus;
+	struct cpumask idle_cpus;
+	raw_spinlock_t pressure_lock;
 	unsigned int max_freq;
+	unsigned int nominal_freq;
+	unsigned int rate;
+	unsigned int measured_cap;
+	u64 rate_since;
+	u64 last_measurement;
 };
 
 static DEFINE_MUTEX(fie_domains_lock);
 static DEFINE_PER_CPU(struct fie_cpu __rcu *, fie_cpu_data);
 static unsigned long fie_timer_rate __read_mostly;
 static u64 fie_min_sample __read_mostly;
+static u64 fie_ramp_time __read_mostly;
 
-void fie_init_cpu_domain(const struct cpumask *cpus, unsigned int max_freq)
+void fie_init_cpu_domain(const struct cpumask *cpus, unsigned int max_freq,
+			 unsigned int nominal_freq)
 {
 	struct fie_domain *domain;
 	int cpu;
@@ -63,7 +77,11 @@ void fie_init_cpu_domain(const struct cpumask *cpus, unsigned int max_freq)
 		kfree(domain);
 		goto unlock;
 	}
+	cpumask_copy(&domain->cpus, cpus);
+	raw_spin_lock_init(&domain->pressure_lock);
 	domain->max_freq = max_freq;
+	domain->nominal_freq = nominal_freq ?: max_freq;
+	domain->measured_cap = UINT_MAX;
 
 	for_each_cpu(cpu, cpus) {
 		struct fie_cpu *sample = per_cpu_ptr(domain->samples, cpu);
@@ -96,6 +114,7 @@ void fie_exit_cpu_domain(const struct cpumask *cpus)
 			RCU_INIT_POINTER(per_cpu(fie_cpu_data, cpu), NULL);
 
 		synchronize_rcu();
+		arch_update_hw_pressure(&domain->cpus, UINT_MAX);
 		free_percpu(domain->samples);
 		kfree(domain);
 	}
@@ -144,7 +163,8 @@ static unsigned int fie_sample_freq(const struct fie_cpu *sample,
 /* Read counters only on their owning CPU, with interrupts disabled. */
 static void fie_sample_cpu(struct fie_cpu *sample, int cpu)
 {
-	struct fie_sample count;
+	struct fie_sample count, delta;
+	u64 now;
 
 	if (!cpu_has_amu_feat(cpu) || sample->idle)
 		return;
@@ -156,21 +176,126 @@ static void fie_sample_cpu(struct fie_cpu *sample, int cpu)
 		sample->use_timer = MIDR_IMPLEMENTOR(midr) == ARM_CPU_IMP_ARM &&
 			MIDR_PARTNUM(midr) == ARM_CPU_PART_CORTEX_A510;
 		sample->prev = fie_read_counters(sample->use_timer);
+		sample->last_count = arch_timer_read_counter();
 		sample->initialized = true;
 		return;
 	}
 
 	count = fie_read_counters(sample->use_timer);
+	now = arch_timer_read_counter();
 	if (count.constant > sample->prev.constant && count.core > sample->prev.core) {
-		if (sample->stale && count.constant - sample->prev.constant >= fie_min_sample)
+		delta.core = count.core - sample->prev.core;
+		delta.constant = count.constant - sample->prev.constant;
+		if (sample->stale && delta.constant >= fie_min_sample)
 			sample->window = (struct fie_sample){ };
-		sample->window.core += count.core - sample->prev.core;
-		sample->window.constant += count.constant - sample->prev.constant;
+		sample->window.core += delta.core;
+		sample->window.constant += delta.constant;
+
+		if (!sample->throttle_window.constant)
+			sample->window_start = sample->last_count;
+		sample->throttle_window.core += delta.core;
+		sample->throttle_window.constant += delta.constant;
 	} else if (count.constant < sample->prev.constant || count.core < sample->prev.core) {
 		sample->window = (struct fie_sample){ };
+		sample->throttle_window = (struct fie_sample){ };
 		WRITE_ONCE(sample->ready, false);
 	}
 	sample->prev = count;
+	sample->last_count = now;
+}
+
+static void fie_set_measured_cap(struct fie_domain *domain, unsigned int cap)
+{
+	if (domain->measured_cap != cap) {
+		domain->measured_cap = cap;
+		arch_update_hw_pressure(&domain->cpus, cap);
+	}
+}
+
+void fie_rate_set(unsigned int cpu, unsigned int freq)
+{
+	struct fie_cpu *sample;
+	struct fie_domain *domain;
+	unsigned long flags;
+
+	rcu_read_lock();
+	sample = rcu_dereference(per_cpu(fie_cpu_data, cpu));
+	if (sample) {
+		domain = sample->domain;
+		raw_spin_lock_irqsave(&domain->pressure_lock, flags);
+		if (domain->rate != freq) {
+			domain->rate = freq;
+			domain->rate_since = arch_timer_read_counter();
+			if (!freq)
+				fie_set_measured_cap(domain, UINT_MAX);
+		}
+		raw_spin_unlock_irqrestore(&domain->pressure_lock, flags);
+	}
+	rcu_read_unlock();
+}
+EXPORT_SYMBOL_GPL(fie_rate_set);
+
+void fie_tick(void)
+{
+	struct fie_cpu *sample;
+	struct fie_domain *domain;
+	unsigned int freq, rate;
+	u64 start, end;
+
+	rcu_read_lock();
+	sample = rcu_dereference(*this_cpu_ptr(&fie_cpu_data));
+	if (!sample || !cpu_active(smp_processor_id()))
+		goto unlock_rcu;
+
+	raw_spin_lock(&sample->lock);
+	start = sample->window_start;
+	end = sample->last_count;
+	freq = sample->throttle_window.constant >= fie_min_sample ?
+		fie_sample_freq(sample, &sample->throttle_window) : 0;
+	sample->throttle_window = (struct fie_sample){ };
+	raw_spin_unlock(&sample->lock);
+
+	if (!freq)
+		goto unlock_rcu;
+
+	domain = sample->domain;
+	raw_spin_lock(&domain->pressure_lock);
+	rate = min(domain->rate, domain->nominal_freq);
+	if (!rate || start < domain->rate_since || end <= domain->last_measurement)
+		goto unlock_pressure;
+
+	/* Ignore short transitions and frequencies within about 5% of target. */
+	if ((u64)freq * 1078 >= (u64)rate * 1024)
+		freq = UINT_MAX;
+	else if (start - domain->rate_since < fie_ramp_time)
+		goto unlock_pressure;
+
+	domain->last_measurement = end;
+	fie_set_measured_cap(domain, freq);
+
+unlock_pressure:
+	raw_spin_unlock(&domain->pressure_lock);
+unlock_rcu:
+	rcu_read_unlock();
+}
+
+static void fie_set_idle(struct fie_domain *domain, int cpu, bool idle)
+{
+	int active;
+
+	raw_spin_lock(&domain->pressure_lock);
+	if (idle) {
+		cpumask_set_cpu(cpu, &domain->idle_cpus);
+		for_each_cpu_and(active, &domain->cpus, cpu_active_mask)
+			if (!cpumask_test_cpu(active, &domain->idle_cpus))
+				goto unlock;
+		domain->last_measurement = arch_timer_read_counter();
+		fie_set_measured_cap(domain, UINT_MAX);
+	} else {
+		cpumask_clear_cpu(cpu, &domain->idle_cpus);
+	}
+unlock:
+	raw_spin_unlock(&domain->pressure_lock);
 }
 
 static void fie_update_cpu(int cpu, bool local, bool publish)
@@ -229,10 +354,14 @@ void fie_cpu_idle(bool idle)
 		raw_spin_lock(&sample->lock);
 		if (idle)
 			fie_sample_cpu(sample, cpu);
-		else if (sample->initialized)
+		else if (sample->initialized) {
 			sample->prev = fie_read_counters(sample->use_timer);
+			sample->last_count = arch_timer_read_counter();
+			sample->throttle_window = (struct fie_sample){ };
+		}
 		sample->idle = idle;
 		raw_spin_unlock(&sample->lock);
+		fie_set_idle(sample->domain, cpu, idle);
 	}
 	rcu_read_unlock();
 }
@@ -247,11 +376,14 @@ static int fie_reset_cpu(unsigned int cpu)
 	if (sample) {
 		raw_spin_lock_irqsave(&sample->lock, flags);
 		sample->window = (struct fie_sample){ };
+		sample->throttle_window = (struct fie_sample){ };
 		sample->initialized = false;
-		sample->stale = false;
 		sample->idle = false;
+		sample->stale = false;
 		WRITE_ONCE(sample->ready, false);
-		raw_spin_unlock_irqrestore(&sample->lock, flags);
+		raw_spin_unlock(&sample->lock);
+		fie_set_idle(sample->domain, cpu, false);
+		local_irq_restore(flags);
 	}
 	rcu_read_unlock();
 
@@ -270,6 +402,7 @@ static int __init fie_init(void)
 	fie_timer_rate = arch_timer_get_rate();
 	/* Match the B branch's 3 us minimum sample window. */
 	fie_min_sample = DIV_ROUND_UP(fie_timer_rate * 3, USEC_PER_SEC);
+	fie_ramp_time = DIV_ROUND_UP(fie_timer_rate * 500, USEC_PER_SEC);
 
 	return 0;
 }
