@@ -5966,6 +5966,7 @@ void sched_tick(void)
 	update_rq_clock(rq);
 	trace_android_rvh_tick_entry(rq);
 
+	fie_tick();
 	hw_pressure = arch_scale_hw_pressure(cpu_of(rq));
 	update_hw_load_avg(rq_clock_task(rq), rq, hw_pressure);
 
