@@ -16,6 +16,7 @@
 #include <linux/init.h>
 #include <linux/of.h>
 #include <linux/sched.h>
+#include <linux/sched/topology.h>
 #include <linux/slab.h>
 #include <linux/smp.h>
 #include <linux/sysfs.h>
@@ -65,6 +66,24 @@ bool last_level_cache_is_valid(unsigned int cpu)
 
 	return (llc->attributes & CACHE_ID) || !!llc->fw_token;
 
+}
+
+/*
+ * Get the cacheinfo of the LLC associated with @cpu.
+ * Derived from update_per_cpu_data_slice_size_cpu().
+ */
+struct cacheinfo *get_cpu_cacheinfo_llc(unsigned int cpu)
+{
+	struct cacheinfo *llc;
+
+	if (!last_level_cache_is_valid(cpu))
+		return NULL;
+
+	llc = per_cpu_cacheinfo_idx(cpu, cache_leaves(cpu) - 1);
+	if (llc->type != CACHE_TYPE_DATA && llc->type != CACHE_TYPE_UNIFIED)
+		return NULL;
+
+	return llc;
 }
 
 bool last_level_cache_is_shared(unsigned int cpu_x, unsigned int cpu_y)
@@ -909,6 +928,8 @@ static int cacheinfo_cpu_online(unsigned int cpu)
 	rc = cache_add_dev(cpu);
 	if (rc)
 		free_cache_attributes(cpu);
+	else
+		sched_update_llc_bytes(cpu);
 	return rc;
 }
 
@@ -918,6 +939,9 @@ static int cacheinfo_cpu_pre_down(unsigned int cpu)
 		cpu_cache_sysfs_exit(cpu);
 
 	free_cache_attributes(cpu);
+
+	sched_update_llc_bytes(cpu);
+
 	return 0;
 }
 
