@@ -772,17 +772,17 @@ static inline unsigned int order_to_pindex(int migratetype, int order)
 	VM_BUG_ON(!cma_has_pcplist() && migratetype == MIGRATE_CMA);
 #endif
 
-#ifdef CONFIG_TRANSPARENT_HUGEPAGE
-	if (order > PAGE_ALLOC_COSTLY_ORDER) {
-		unsigned int expected_order = HPAGE_PMD_ORDER;
+	if (IS_ENABLED(CONFIG_TRANSPARENT_HUGEPAGE)) {
+		if (order > PAGE_ALLOC_COSTLY_ORDER) {
+			unsigned int expected_order = HPAGE_PMD_ORDER;
 
-		trace_android_vh_customize_thp_pcp_order(&expected_order);
-		VM_BUG_ON(order != expected_order);
-		return NR_LOWORDER_PCP_LISTS;
+			trace_android_vh_customize_thp_pcp_order(&expected_order);
+			VM_BUG_ON(order != expected_order);
+			return NR_LOWORDER_PCP_LISTS;
+		}
+	} else {
+		VM_BUG_ON(order > PAGE_ALLOC_COSTLY_ORDER);
 	}
-#else
-	VM_BUG_ON(order > PAGE_ALLOC_COSTLY_ORDER);
-#endif
 
 	return (MIGRATE_PCPTYPES * order) + migratetype;
 }
@@ -791,14 +791,14 @@ static inline int pindex_to_order(unsigned int pindex)
 {
 	int order = pindex / MIGRATE_PCPTYPES;
 
-#ifdef CONFIG_TRANSPARENT_HUGEPAGE
-	if (pindex == NR_LOWORDER_PCP_LISTS) {
-		order = HPAGE_PMD_ORDER;
-		trace_android_vh_customize_thp_pcp_order(&order);
+	if (IS_ENABLED(CONFIG_TRANSPARENT_HUGEPAGE)) {
+		if (pindex == NR_LOWORDER_PCP_LISTS) {
+			order = HPAGE_PMD_ORDER;
+			trace_android_vh_customize_thp_pcp_order(&order);
+		}
+	} else {
+		VM_BUG_ON(order > PAGE_ALLOC_COSTLY_ORDER);
 	}
-#else
-	VM_BUG_ON(order > PAGE_ALLOC_COSTLY_ORDER);
-#endif
 
 	return order;
 }
