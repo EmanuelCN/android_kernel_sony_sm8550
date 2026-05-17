@@ -1073,7 +1073,6 @@ static int zswap_writeback_entry(struct zswap_entry *entry,
 	struct crypto_acomp_ctx *acomp_ctx;
 	struct zpool *pool = zswap_find_zpool(entry);
 	bool sg_read = zpool_has_sg_read(pool);
-	bool page_was_allocated;
 	u8 *tmp = NULL;
 	unsigned int dlen;
 	int ret;
@@ -1094,17 +1093,17 @@ static int zswap_writeback_entry(struct zswap_entry *entry,
 
 	mpol = get_task_policy(current);
 	folio = swap_cache_alloc_folio(swpentry, GFP_KERNEL, mpol,
-				       NO_INTERLEAVE_INDEX, &page_was_allocated);
+				       NO_INTERLEAVE_INDEX);
 	put_swap_device(si);
-	if (!folio) {
-		ret = -ENOMEM;
-		goto fail;
-	}
 
-	/* Found an existing page, we raced with load/swapin */
-	if (!page_was_allocated) {
-		folio_put(folio);
-		ret = -EEXIST;
+	/*
+	 * Swap cache allocation might fail due to OOM, or the entry
+	 * may already be cached due to concurrent swapin or have been
+	 * freed. If already cached, a concurrent swapin made the folio
+	 * hot, so skip it.
+	 */
+	if (IS_ERR(folio)) {
+		ret = PTR_ERR(folio);
 		goto fail;
 	}
 
