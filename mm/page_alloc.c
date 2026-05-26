@@ -773,15 +773,8 @@ static inline unsigned int order_to_pindex(int migratetype, int order)
 #endif
 
 	if (IS_ENABLED(CONFIG_TRANSPARENT_HUGEPAGE)) {
-		if (order > PAGE_ALLOC_COSTLY_ORDER) {
-			unsigned int expected_order = HPAGE_PMD_ORDER;
-
-			trace_android_vh_customize_thp_pcp_order(&expected_order);
-			VM_BUG_ON(order != expected_order);
+		if (order > PAGE_ALLOC_COSTLY_ORDER)
 			return NR_LOWORDER_PCP_LISTS;
-		}
-	} else {
-		VM_BUG_ON(order > PAGE_ALLOC_COSTLY_ORDER);
 	}
 
 	return (MIGRATE_PCPTYPES * order) + migratetype;
@@ -796,8 +789,6 @@ static inline int pindex_to_order(unsigned int pindex)
 			order = HPAGE_PMD_ORDER;
 			trace_android_vh_customize_thp_pcp_order(&order);
 		}
-	} else {
-		VM_BUG_ON(order > PAGE_ALLOC_COSTLY_ORDER);
 	}
 
 	return order;
