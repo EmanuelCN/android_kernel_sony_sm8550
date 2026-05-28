@@ -334,10 +334,11 @@ static struct sk_buff *napi_skb_cache_get(void)
 	struct sk_buff *skb;
 
 	if (unlikely(!nc->skb_count)) {
-		nc->skb_count = kmem_cache_alloc_bulk(skbuff_cache,
-						      GFP_ATOMIC,
-						      NAPI_SKB_CACHE_BULK,
-						      nc->skb_cache);
+		if (kmem_cache_alloc_bulk(skbuff_cache,
+					  GFP_ATOMIC,
+					  NAPI_SKB_CACHE_BULK,
+					  nc->skb_cache))
+			nc->skb_count = NAPI_SKB_CACHE_BULK;
 		if (unlikely(!nc->skb_count))
 			return NULL;
 	}
