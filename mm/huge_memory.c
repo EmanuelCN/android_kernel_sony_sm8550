@@ -4349,6 +4349,7 @@ static unsigned long deferred_split_count(struct shrinker *shrink,
 {
 	struct pglist_data *pgdata = NODE_DATA(sc->nid);
 	struct deferred_split *ds_queue = &pgdata->deferred_split_queue;
+	unsigned long count;
 	bool bypass = false;
 
 	trace_android_vh_split_large_folio_bypass(&bypass);
@@ -4358,7 +4359,8 @@ static unsigned long deferred_split_count(struct shrinker *shrink,
 	if (sc->memcg)
 		ds_queue = &sc->memcg->deferred_split_queue;
 #endif
-	return READ_ONCE(ds_queue->split_queue_len);
+	count = READ_ONCE(ds_queue->split_queue_len);
+	return count ?: SHRINK_EMPTY;
 }
 
 static bool thp_underused(struct folio *folio)
