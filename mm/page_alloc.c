@@ -7018,7 +7018,8 @@ static int sysctl_min_unmapped_ratio_sysctl_handler(struct ctl_table *table, int
 	if (rc)
 		return rc;
 
-	setup_min_unmapped_ratio();
+	if (write)
+		setup_min_unmapped_ratio();
 
 	return 0;
 }
@@ -7045,7 +7046,8 @@ static int sysctl_min_slab_ratio_sysctl_handler(struct ctl_table *table, int wri
 	if (rc)
 		return rc;
 
-	setup_min_slab_ratio();
+	if (write)
+		setup_min_slab_ratio();
 
 	return 0;
 }
