@@ -118,8 +118,6 @@ struct blk_integrity {
 	ANDROID_KABI_RESERVE(2);
 };
 
-typedef unsigned int __bitwise blk_mode_t;
-
 /* open for reading */
 #define BLK_OPEN_READ		((__force blk_mode_t)(1 << 0))
 /* open for writing */
