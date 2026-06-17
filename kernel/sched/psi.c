@@ -1032,7 +1032,7 @@ void psi_account_irqtime(struct rq *rq, struct task_struct *curr, struct task_st
 	irq = irq_time_read(cpu);
 	psi_time =  &per_cpu(psi_irq_time, cpu);
 	delta = (s64)(irq - *psi_time);
-	if (delta < 0)
+	if (delta <= 0)
 		return;
 	*psi_time = irq;
 
