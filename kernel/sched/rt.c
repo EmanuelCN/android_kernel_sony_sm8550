@@ -1714,7 +1714,8 @@ static void wakeup_preempt_rt(struct rq *rq, struct task_struct *p, int flags)
 	/*
 	 * XXX If we're preempted by DL, queue a push?
 	 */
-	if (p->sched_class != &rt_sched_class)
+	if (p->sched_class != &rt_sched_class ||
+	    rq->curr->sched_class != &rt_sched_class)
 		return;
 
 	if (p->prio < rq->curr->prio) {
