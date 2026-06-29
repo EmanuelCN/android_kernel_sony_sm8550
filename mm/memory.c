@@ -1833,7 +1833,7 @@ static unsigned long zap_pte_range(struct mmu_gather *tlb,
 			WARN_ON_ONCE(1);
 		}
 skip:
-		clear_not_present_full_ptes(mm, addr, pte, nr, tlb->fullmm);
+		clear_nonpresent_ptes(mm, addr, pte, nr);
 		zap_install_uffd_wp_if_needed(vma, addr, pte, nr, details, ptent);
 	} while (pte += nr, addr += PAGE_SIZE * nr, addr != end);
 
