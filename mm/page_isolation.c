@@ -13,6 +13,7 @@
 #include <linux/migrate.h>
 #include <trace/hooks/mm.h>
 #include "internal.h"
+#include "page_alloc.h"
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/page_isolation.h>

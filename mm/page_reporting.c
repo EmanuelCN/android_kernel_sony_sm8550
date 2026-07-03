@@ -9,6 +9,7 @@
 #include <linux/scatterlist.h>
 #include <linux/mem_relinquish.h>
 
+#include "page_alloc.h"
 #include "page_reporting.h"
 #include "internal.h"
 

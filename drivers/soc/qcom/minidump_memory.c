@@ -27,6 +27,7 @@
 #include "minidump_memory.h"
 #include "../../../mm/slab.h"
 #include "../mm/internal.h"
+#include "../mm/page_alloc.h"
 
 /* Meminfo */
 static struct seq_buf *md_meminfo_seq_buf;

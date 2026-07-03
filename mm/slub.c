@@ -54,6 +54,7 @@
 #include <trace/hooks/mm.h>
 
 #include "internal.h"
+#include "page_alloc.h"
 
 /*
  * Lock order:

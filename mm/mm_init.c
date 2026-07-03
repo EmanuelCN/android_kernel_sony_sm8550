@@ -28,6 +28,7 @@
 #include <linux/cma.h>
 #include <linux/crash_dump.h>
 #include "internal.h"
+#include "page_alloc.h"
 #include "slab.h"
 #include "shuffle.h"
 

@@ -19,6 +19,7 @@
 #include <trace/hooks/mm.h>
 
 #include "internal.h"
+#include "page_alloc.h"
 #include "swap.h"
 
 atomic_long_t _totalram_pages __read_mostly;

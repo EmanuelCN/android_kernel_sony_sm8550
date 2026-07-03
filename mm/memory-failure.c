@@ -61,6 +61,7 @@
 #include <linux/shmem_fs.h>
 #include <linux/sysctl.h>
 #include "swap.h"
+#include "page_alloc.h"
 #include "internal.h"
 #include "ras/ras_event.h"
 

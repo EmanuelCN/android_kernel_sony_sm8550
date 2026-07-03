@@ -60,6 +60,7 @@
 
 #include <asm/div64.h>
 #include "internal.h"
+#include "page_alloc.h"
 #include "shuffle.h"
 #include "page_reporting.h"
 #include <trace/hooks/mm.h>
