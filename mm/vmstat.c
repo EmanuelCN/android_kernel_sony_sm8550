@@ -31,6 +31,7 @@
 
 #include <trace/hooks/mm.h>
 #include "internal.h"
+#include "page_alloc.h"
 
 #ifdef CONFIG_NUMA
 int sysctl_vm_numa_stat = ENABLE_NUMA_STAT;
