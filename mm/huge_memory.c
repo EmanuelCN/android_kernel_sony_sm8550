@@ -2670,16 +2670,17 @@ static void change_non_present_huge_pmd(struct mm_struct *mm,
 		bool uffd_wp_resolve)
 {
 	softleaf_t entry = softleaf_from_pmd(*pmd);
-	struct page *page = softleaf_to_page(entry);
 	pmd_t newpmd;
 
 	VM_BUG_ON(!pmd_is_migration_entry(*pmd));
 	if (softleaf_is_migration_write(entry)) {
+		const struct folio *folio = softleaf_to_folio(entry);
+
 		/*
 		 * A protection check is difficult so
 		 * just be safe and disable write
 		 */
-		if (PageAnon(page))
+		if (folio_test_anon(folio))
 			entry = make_readable_exclusive_migration_entry(swp_offset(entry));
 		else
 			entry = make_readable_migration_entry(swp_offset(entry));
