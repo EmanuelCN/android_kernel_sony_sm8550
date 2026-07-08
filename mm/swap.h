@@ -4,8 +4,6 @@
 
 struct swap_iocb;
 
-extern int page_cluster;
-
 #ifdef CONFIG_SWAP
 #include <linux/blk_types.h> /* for bio_end_io_t */
 
