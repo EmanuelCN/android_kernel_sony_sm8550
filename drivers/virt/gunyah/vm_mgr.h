@@ -158,7 +158,7 @@ static bool folio_mmapped(struct folio *folio)
 	bool ret = false;
 
 	i_mmap_lock_read(mapping);
-	vma_interval_tree_foreach(vma, &mapping->i_mmap, folio_index(folio),
+	vma_interval_tree_foreach(vma, mapping, folio_index(folio),
 				  folio_index(folio) + folio_nr_pages(folio)) {
 		ret = true;
 		break;
