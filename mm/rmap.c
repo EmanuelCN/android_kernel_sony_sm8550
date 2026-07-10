@@ -2841,7 +2841,7 @@ static void rmap_walk_file(struct folio *folio,
 		i_mmap_lock_read(mapping);
 	}
 lookup:
-	vma_interval_tree_foreach(vma, mapping, pgoff_start, pgoff_end) {
+	mapping_rmap_tree_foreach(vma, mapping, pgoff_start, pgoff_end) {
 		unsigned long address = vma_address(vma, pgoff_start,
 			       folio_nr_pages(folio));
 
