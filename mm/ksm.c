@@ -2998,7 +2998,7 @@ again:
 			}
 			anon_vma_lock_read(anon_vma);
 		}
-		anon_vma_interval_tree_foreach(vmac, anon_vma, 0, ULONG_MAX) {
+		anon_rmap_tree_foreach(vmac, anon_vma, 0, ULONG_MAX) {
 			unsigned long addr;
 
 			cond_resched();
@@ -3064,7 +3064,7 @@ void collect_procs_ksm(struct page *page, struct list_head *to_kill,
 				task_early_kill(tsk, force_early);
 			if (!t)
 				continue;
-			anon_vma_interval_tree_foreach(vmac, av, 0, ULONG_MAX)
+			anon_rmap_tree_foreach(vmac, av, 0, ULONG_MAX)
 			{
 				vma = vmac->vma;
 				if (vma->vm_mm == t->mm) {
