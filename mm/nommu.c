@@ -42,7 +42,6 @@
 #include <asm/tlbflush.h>
 #include <asm/mmu_context.h>
 #include "internal.h"
-#include "vma.h"
 
 void *high_memory;
 EXPORT_SYMBOL(high_memory);
