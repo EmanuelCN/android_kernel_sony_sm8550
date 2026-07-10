@@ -142,7 +142,7 @@ unsigned long __thp_vma_allowable_orders(struct vm_area_struct *vma,
 	 * own flags.
 	 */
 	if (!in_pf && shmem_file(vma->vm_file))
-		return shmem_is_huge(file_inode(vma->vm_file), vma->vm_pgoff,
+		return shmem_is_huge(file_inode(vma->vm_file), vma_start_pgoff(vma),
 				     !enforce_sysfs, vma->vm_mm, vm_flags)
 			? orders : 0;
 
