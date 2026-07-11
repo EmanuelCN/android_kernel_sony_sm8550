@@ -110,7 +110,8 @@ static unsigned long alloc_shstk(unsigned long addr, unsigned long size,
 
 	mmap_write_lock(mm);
 	mapped_addr = do_mmap(NULL, addr, size, PROT_READ, flags,
-			      VM_SHADOW_STACK | VM_WRITE, 0, &unused, NULL);
+			      legacy_to_vma_flags(VM_SHADOW_STACK | VM_WRITE), 0,
+			      &unused, NULL);
 	mmap_write_unlock(mm);
 
 	if (!set_res_tok || IS_ERR_VALUE(mapped_addr))
