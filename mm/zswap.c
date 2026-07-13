@@ -1077,6 +1077,7 @@ static int zswap_writeback_entry(struct zswap_entry *entry,
 	unsigned int dlen;
 	int ret;
 	struct swap_info_struct *si;
+	struct swap_io_ctx ctx = {};
 
 	if (!sg_read && !zpool_can_sleep_mapped(pool)) {
 		tmp = kmalloc(PAGE_SIZE, GFP_KERNEL);
@@ -1167,7 +1168,8 @@ static int zswap_writeback_entry(struct zswap_entry *entry,
 	folio_set_reclaim(folio);
 
 	/* start writeback */
-	__swap_writepage(folio, NULL);
+	__swap_writepage(&ctx, folio);
+	swap_write_submit(&ctx);
 	folio_put(folio);
 	zswap_written_back_pages++;
 
