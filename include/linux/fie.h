@@ -15,6 +15,7 @@ bool fie_cpu_enabled(unsigned int cpu);
 void fie_update_rq_clock(struct rq *rq);
 void fie_cpu_idle(bool idle);
 void fie_tick(void);
+bool fie_cpufreq_pressure(unsigned int cpu, unsigned int cap);
 void fie_rate_set(unsigned int cpu, unsigned int freq);
 #else
 static inline void fie_init_cpu_domain(const struct cpumask *cpus,
@@ -25,6 +26,10 @@ static inline bool fie_cpu_enabled(unsigned int cpu) { return false; }
 static inline void fie_update_rq_clock(struct rq *rq) { }
 static inline void fie_cpu_idle(bool idle) { }
 static inline void fie_tick(void) { }
+static inline bool fie_cpufreq_pressure(unsigned int cpu, unsigned int cap)
+{
+	return false;
+}
 static inline void fie_rate_set(unsigned int cpu, unsigned int freq) { }
 #endif
 
