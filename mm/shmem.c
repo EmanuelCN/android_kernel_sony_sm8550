@@ -41,6 +41,7 @@
 #include <linux/swapfile.h>
 #include <linux/iversion.h>
 #include <linux/mm_inline.h>
+#include <linux/swap_ops.h>
 #include "swap.h"
 
 #undef CREATE_TRACE_POINTS

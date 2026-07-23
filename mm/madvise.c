@@ -35,6 +35,7 @@
 #include <linux/shmem_fs.h>
 #include <linux/mmu_notifier.h>
 #include <trace/hooks/mm.h>
+#include <linux/swap_ops.h>
 
 #include <asm/tlb.h>
 
