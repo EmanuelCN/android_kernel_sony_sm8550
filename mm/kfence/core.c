@@ -602,14 +602,6 @@ static unsigned long kfence_init_pool(void)
 
 		page = nth_page(pages, i);
 		__SetPageSlab(page);
-#ifdef CONFIG_MEMCG_KMEM
-		struct slab *slab = page_slab(page);
-		slab->obj_exts = (unsigned long)&kfence_metadata_init[i / 2 - 1].obj_exts |
-				 MEMCG_DATA_OBJEXTS;
-#ifdef CONFIG_64BIT
-		slab->obj_exts_needs_objcg = 1;
-#endif
-#endif
 	}
 
 	/*
@@ -673,10 +665,6 @@ reset_slab:
 			continue;
 
 		page = nth_page(pages, i);
-#ifdef CONFIG_MEMCG_KMEM
-		struct slab *slab = page_slab(page);
-		slab->obj_exts = 0;
-#endif
 		__ClearPageSlab(page);
 	}
 

@@ -3607,10 +3607,12 @@ bool __memcg_slab_post_alloc_hook(struct kmem_cache *s, struct list_lru *lru,
 
 		slab = virt_to_slab(p[i]);
 
-		if (!slab_obj_exts(slab) &&
-		    alloc_slab_obj_exts(slab, s, flags, slab_alloc_flags)) {
-			obj_cgroup_uncharge(objcg, obj_full_size(s));
-			continue;
+		if (!slab_obj_exts(slab)) {
+			if (is_kfence_address(p[i]) ||
+			    alloc_slab_obj_exts(slab, s, flags, slab_alloc_flags)) {
+				obj_cgroup_uncharge(objcg, obj_full_size(s));
+				continue;
+			}
 		}
 
 		obj_exts = slab_obj_exts(slab);
