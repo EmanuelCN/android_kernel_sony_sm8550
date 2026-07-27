@@ -1273,6 +1273,8 @@ const char * const vmstat_text[] = {
 	"pgscan_proactive",
 	"pgscan_anon",
 	"pgscan_file",
+	"pgrotate_anon",
+	"pgrotate_file",
 	"pgrefill",
 #ifdef CONFIG_HUGETLB_PAGE
 	"nr_hugetlb",
