@@ -434,7 +434,7 @@ static ssize_t dcvsh_freq_limit_show(struct device *dev,
 {
 	struct qcom_cpufreq_data *c = container_of(attr, struct qcom_cpufreq_data,
 						   freq_limit_attr);
-	return scnprintf(buf, PAGE_SIZE, "%lu\n", c->dcvsh_freq_limit);
+	return scnprintf(buf, PAGE_SIZE, "%lu\n", READ_ONCE(c->dcvsh_freq_limit));
 }
 
 static void qcom_lmh_dcvs_notify(struct qcom_cpufreq_data *data)
@@ -499,9 +499,11 @@ static void qcom_lmh_dcvs_notify(struct qcom_cpufreq_data *data)
 	trace_dcvsh_freq(cpu, qcom_cpufreq_get_freq(policy), throttled_freq, thermal_pressure);
 
 	/* Update thermal pressure (the boost frequencies are accepted) */
-	fie_cpufreq_pressure(cpu, thermal_pressure >= policy->cpuinfo.max_freq ?
-			     UINT_MAX : thermal_pressure);
-	data->dcvsh_freq_limit = thermal_pressure;
+	if (READ_ONCE(data->dcvsh_freq_limit) != thermal_pressure) {
+		fie_cpufreq_pressure(cpu, thermal_pressure >= policy->cpuinfo.max_freq ?
+				     UINT_MAX : thermal_pressure);
+		WRITE_ONCE(data->dcvsh_freq_limit, thermal_pressure);
+	}
 
 out:
 	mutex_unlock(&data->throttle_lock);
@@ -665,6 +667,7 @@ static int qcom_cpufreq_hw_cpu_offline(struct cpufreq_policy *policy)
 	disable_irq_nosync(data->throttle_irq);
 
 	fie_cpufreq_pressure(cpumask_first(policy->related_cpus), U32_MAX);
+	WRITE_ONCE(data->dcvsh_freq_limit, U32_MAX);
 	trace_dcvsh_throttle(cpumask_first(policy->related_cpus), 0);
 
 	return 0;
