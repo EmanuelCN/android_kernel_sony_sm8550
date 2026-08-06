@@ -430,7 +430,7 @@ static ssize_t dcvsh_freq_limit_show(struct device *dev,
 {
 	struct qcom_cpufreq_data *c = container_of(attr, struct qcom_cpufreq_data,
 						   freq_limit_attr);
-	return scnprintf(buf, PAGE_SIZE, "%lu\n", c->dcvsh_freq_limit);
+	return scnprintf(buf, PAGE_SIZE, "%lu\n", READ_ONCE(c->dcvsh_freq_limit));
 }
 
 static void qcom_lmh_dcvs_notify(struct qcom_cpufreq_data *data)
@@ -495,10 +495,12 @@ static void qcom_lmh_dcvs_notify(struct qcom_cpufreq_data *data)
 	trace_dcvsh_freq(cpu, qcom_cpufreq_get_freq(policy), throttled_freq, thermal_pressure);
 
 	/* Update thermal pressure (the boost frequencies are accepted) */
-	if (!fie_cpufreq_pressure(cpumask_first(policy->related_cpus),
-				  thermal_pressure))
-		arch_update_hw_pressure(policy->related_cpus, thermal_pressure);
-	data->dcvsh_freq_limit = thermal_pressure;
+	if (READ_ONCE(data->dcvsh_freq_limit) != thermal_pressure) {
+		if (!fie_cpufreq_pressure(cpumask_first(policy->related_cpus),
+					  thermal_pressure))
+			arch_update_hw_pressure(policy->related_cpus, thermal_pressure);
+		WRITE_ONCE(data->dcvsh_freq_limit, thermal_pressure);
+	}
 
 out:
 	mutex_unlock(&data->throttle_lock);
