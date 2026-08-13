@@ -207,8 +207,13 @@ static bool remove_migration_pte(struct folio *dst,
 		unsigned long idx = 0;
 
 		/* pgoff is invalid for ksm pages, but they are never large */
-		if (folio_test_large(dst) && !folio_test_hugetlb(dst))
-			idx = linear_page_index(vma, pvmw.address) - pvmw.pgoff;
+		if (folio_test_large(dst) && !folio_test_hugetlb(dst)) {
+			if (folio_test_anon(dst))
+				idx = __linear_anon_page_index(vma, pvmw.address);
+			else
+				idx = linear_page_index(vma, pvmw.address);
+			idx -= pvmw.pgoff;
+		}
 		page = folio_page(dst, idx);
 
 		if (src == dst) {
