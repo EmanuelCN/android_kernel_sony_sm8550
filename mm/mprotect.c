@@ -130,7 +130,7 @@ static long change_pte_range(struct mmu_gather *tlb,
 					continue;
 
 				/* Also skip shared copy-on-write pages */
-				if (is_cow_mapping(vma->vm_flags) &&
+				if (vma_is_cow_mapping(vma) &&
 				    page_count(page) != 1)
 					continue;
 
