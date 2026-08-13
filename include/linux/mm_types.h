@@ -929,7 +929,12 @@ struct vm_area_struct {
 #endif
 	struct vm_userfaultfd_ctx vm_userfaultfd_ctx;
 
-	ANDROID_KABI_RESERVE(1);
+	/*
+	 * Low and high 32 bits of the anonymous page offset (the high half is
+	 * only used on 64-bit). See vma_start_anon_pgoff() comment for details.
+	 */
+	ANDROID_KABI_USE2(1, unsigned int __vm_anon_pgoff_lo,
+			  unsigned int __vm_anon_pgoff_hi);
 	ANDROID_KABI_RESERVE(2);
 	ANDROID_KABI_RESERVE(3);
 	ANDROID_KABI_RESERVE(4);
