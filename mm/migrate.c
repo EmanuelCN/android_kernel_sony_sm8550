@@ -228,7 +228,7 @@ static bool remove_migration_pte(struct folio *dst,
 		if (!pvmw.pte) {
 			VM_BUG_ON_FOLIO(folio_test_hugetlb(folio) ||
 					!folio_test_pmd_mappable(folio), folio);
-			remove_migration_pmd(&pvmw, page);
+			remove_migration_pmd(&pvmw, folio);
 			continue;
 		}
 #endif
