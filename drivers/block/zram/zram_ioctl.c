@@ -105,7 +105,7 @@ static int zram_process_walker(pmd_t *pmd, unsigned long start,
 
 		/* prevent the swapoff race condition */
 		sis = get_swap_device(entry);
-		if (unlikely(!sis))
+		if (unlikely(IS_ERR_OR_NULL(sis)))
 			continue;
 		if (unlikely(!sis->bdev || !sis->bdev->bd_disk ||
 			     sis->bdev->bd_disk->private_data != zram))
