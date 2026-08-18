@@ -189,6 +189,13 @@ static int madvise_update_vma(vm_flags_t new_flags,
 	}
 
 	vm_flags_reset(vma, vma_flags_to_legacy(new_vma_flags));
+	/*
+	 * If the vma become good for khugepaged to scan,
+	 * register it here without waiting a page fault that
+	 * may not happen any time soon.
+	 */
+	if (vma_flags_test(&new_vma_flags, VMA_HUGEPAGE_BIT))
+		khugepaged_enter_vma(vma, vma_flags_to_legacy(new_vma_flags));
 
 	return 0;
 }
