@@ -4947,44 +4947,58 @@ static int get_type_to_scan(struct lruvec *lruvec, int swappiness)
 	return positive_ctrl_err(&sp, &pv);
 }
 
+static inline bool is_single_type_reclaim(int swappiness)
+{
+	return swappiness == MIN_SWAPPINESS ||
+	       swappiness == SWAPPINESS_ANON_ONLY;
+}
+
 static int isolate_folios(unsigned long nr_to_scan, struct lruvec *lruvec,
 			  struct scan_control *sc, int swappiness,
 			  struct list_head *list, int *isolated,
 			  int *isolate_type, int *isolate_scanned)
 {
-	int i;
-	int total_scanned = 0;
+	bool type_fallback_allowed = !is_single_type_reclaim(swappiness);
+	int type = get_type_to_scan(lruvec, swappiness);
+	int total_scanned = 0, scanned;
 	int tier = -1;
 	int type_to_scan = ANON_AND_FILE;
-	int type = get_type_to_scan(lruvec, swappiness);
+	int i, nr_passes = 0;
 
 	trace_android_vh_isolate_folio_type(swappiness, &type, &tier, &type_to_scan);
+	/* the vendor hook can limit the passes, as in the for_each_evictable_type() loop */
 	for_each_evictable_type(i, swappiness) {
-		int scanned;
-
 		if (i >= type_to_scan)
 			break;
+		nr_passes++;
+	}
+	if (!nr_passes)
+		return 0;
+	if (nr_passes < 2)
+		type_fallback_allowed = false;
 
-		if (tier < 0)
-			tier = get_tier_idx(lruvec, type);
+retry:
+	if (tier < 0)
+		tier = get_tier_idx(lruvec, type);
+	scanned = scan_folios(nr_to_scan, lruvec, sc,
+			      type, tier, list, isolated);
 
-		scanned = scan_folios(nr_to_scan, lruvec, sc,
-				      type, tier, list, isolated);
+	total_scanned += scanned;
+	if (*isolated) {
+		*isolate_type = type;
+		*isolate_scanned = scanned;
+		return total_scanned;
+	}
 
-		total_scanned += scanned;
-		if (*isolated) {
-			*isolate_type = type;
-			*isolate_scanned = scanned;
-			break;
-		}
-		/*
-		 * If scanned > 0 and isolated == 0, avoid falling back to the
-		 * other type, as this type remains sufficient. Falling back
-		 * too readily can disrupt the positive_ctrl_err() bias.
-		 */
-		if (!scanned)
-			type = !type;
+	/*
+	 * We are running out of the current reclaim type. Fall back to
+	 * the other type if allowed.
+	 */
+	if (!scanned && type_fallback_allowed) {
+		type = !type;
 		tier = -1;
+		type_fallback_allowed = false;
+		goto retry;
 	}
 
 	return total_scanned;
