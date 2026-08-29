@@ -4963,18 +4963,21 @@ static int isolate_folios(unsigned long nr_to_scan, struct lruvec *lruvec,
 	int total_scanned = 0, scanned;
 	int tier = -1;
 	int type_to_scan = ANON_AND_FILE;
-	int i, nr_passes = 0;
+	int i, nr_types = 0, nr_passes = 0;
+	bool single_pass;
+	bool tried = false;
 
 	trace_android_vh_isolate_folio_type(swappiness, &type, &tier, &type_to_scan);
 	/* the vendor hook can limit the passes, as in the for_each_evictable_type() loop */
 	for_each_evictable_type(i, swappiness) {
-		if (i >= type_to_scan)
-			break;
-		nr_passes++;
+		nr_types++;
+		if (i < type_to_scan)
+			nr_passes++;
 	}
 	if (!nr_passes)
 		return 0;
-	if (nr_passes < 2)
+	single_pass = nr_passes < nr_types;
+	if (single_pass)
 		type_fallback_allowed = false;
 
 retry:
@@ -4997,7 +5000,17 @@ retry:
 	if (!scanned && type_fallback_allowed) {
 		type = !type;
 		tier = -1;
+		tried = true;
 		type_fallback_allowed = false;
+		goto retry;
+	}
+	/*
+	 * We scanned some folios but failed to isolate any due to promotions,
+	 * protections, or races. Retry once to avoid a larger loop.
+	 */
+	if (scanned && !tried && !single_pass) {
+		tried = true;
+		tier = -1;
 		goto retry;
 	}
 
