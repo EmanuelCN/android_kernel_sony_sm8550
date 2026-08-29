@@ -241,7 +241,7 @@ int swap_writeout(struct swap_io_ctx *ctx, struct folio *folio)
 	if (zswap_store(folio))
 		goto out_unlock;
 
-	__swap_writepage(ctx, folio);
+	__swap_writeout(ctx, folio);
 	return 0;
 out_unlock:
 	folio_unlock(folio);
@@ -362,7 +362,7 @@ static void swap_add_folio(struct swap_io_ctx *ctx, struct folio *folio, int rw)
 	}
 }
 
-void __swap_writepage(struct swap_io_ctx *ctx, struct folio *folio)
+void __swap_writeout(struct swap_io_ctx *ctx, struct folio *folio)
 {
 	unsigned long swap_writepage_start;
 
