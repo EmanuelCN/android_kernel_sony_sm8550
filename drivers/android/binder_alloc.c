@@ -1164,24 +1164,15 @@ enum lru_status binder_alloc_free_page(struct list_head *item,
 
 	/* attempt per-vma lock first */
 	vma = lock_vma_under_rcu(mm, page_addr);
-	if (!vma) {
-		/* fall back to mmap_lock */
-		if (!mmap_read_trylock(mm))
-			goto err_mmap_read_lock_failed;
+	if (!vma && mmap_read_trylock(mm)) {
 		mm_locked = 1;
 		vma = vma_lookup(mm, page_addr);
+	} else if (!vma && binder_alloc_is_mapped(alloc)) {
+		goto err_mmap_read_lock_failed;
 	}
 
 	if (!mutex_trylock(&alloc->mutex))
 		goto err_get_alloc_mutex_failed;
-
-	/*
-	 * Since a binder_alloc can only be mapped once, we ensure
-	 * the vma corresponds to this mapping by checking whether
-	 * the binder_alloc is still mapped.
-	 */
-	if (vma && !binder_alloc_is_mapped(alloc))
-		goto err_invalid_vma;
 
 	trace_binder_unmap_kernel_start(alloc, index);
 
@@ -1193,7 +1184,11 @@ enum lru_status binder_alloc_free_page(struct list_head *item,
 	list_lru_isolate(lru, item);
 	spin_unlock(lock);
 
-	if (vma) {
+	/*
+	 * The address may now belong to an unrelated mapping.
+	 * Only zap the PTE if the original Binder mapping still exists.
+	 */
+	if (vma && binder_alloc_is_mapped(alloc)) {
 		trace_binder_unmap_user_start(alloc, index);
 
 		zap_page_range_single(vma, page_addr, PAGE_SIZE, NULL);
@@ -1204,7 +1199,7 @@ enum lru_status binder_alloc_free_page(struct list_head *item,
 	mutex_unlock(&alloc->mutex);
 	if (mm_locked)
 		mmap_read_unlock(mm);
-	else
+	else if (vma)
 		vma_end_read(vma);
 	mmput_async(mm);
 	binder_free_page(page_to_free);
@@ -1212,12 +1207,10 @@ enum lru_status binder_alloc_free_page(struct list_head *item,
 	spin_lock(lock);
 	return LRU_REMOVED_RETRY;
 
-err_invalid_vma:
-	mutex_unlock(&alloc->mutex);
 err_get_alloc_mutex_failed:
 	if (mm_locked)
 		mmap_read_unlock(mm);
-	else
+	else if (vma)
 		vma_end_read(vma);
 err_mmap_read_lock_failed:
 	mmput_async(mm);
