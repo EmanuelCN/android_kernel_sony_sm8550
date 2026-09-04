@@ -247,9 +247,11 @@ enum dentry_flags {
 	DCACHE_DENTRY_CURSOR		= BIT(25),
 	DCACHE_NORCU			= BIT(26),	/* No RCU delay for freeing */
 	DCACHE_PERSISTENT		= BIT(27),
-	DCACHE_LOOKUP_WAITERS		= BIT(28)	/* A thread is waiting for
+	DCACHE_LOOKUP_WAITERS		= BIT(28),	/* A thread is waiting for
 							 * PAR_LOOKUP to clear
 							 */
+/* 29, 30 free */
+	DCACHE_PRIVATE			= BIT(31)	/* fs-specific flag */
 };
 
 #define DCACHE_MANAGED_DENTRY \
