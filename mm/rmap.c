@@ -2176,7 +2176,7 @@ static bool try_to_unmap_one(struct folio *folio, struct vm_area_struct *vma,
 			 */
 			dec_mm_counter(mm, mm_counter(folio));
 		} else if (folio_test_anon(folio)) {
-			swp_entry_t entry = page_swap_entry(subpage);
+			swp_entry_t entry = folio_page_swap_entry(folio, subpage);
 			pte_t swp_pte;
 			/*
 			 * Store the swap location in the pte.
