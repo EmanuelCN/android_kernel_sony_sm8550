@@ -3271,6 +3271,10 @@ static void __split_huge_page_tail(struct folio *folio, int tail,
 		VM_WARN_ON_ONCE_PAGE(true, page_tail);
 		page_tail->private = 0;
 	}
+	/*
+	 * Not all folio fields are valid during a split, so open-code
+	 * the swap entry rather than using folio_swap_entry().
+	 */
 	if (folio_test_swapcache(folio))
 		new_folio->swap.val = folio->swap.val + tail;
 
