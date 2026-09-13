@@ -222,12 +222,11 @@ static int binderfs_binder_device_create(struct inode *ref_inode,
 		goto err;
 	}
 	inode->i_private = device;
+	binder_add_device(device);
 	d_instantiate(dentry, inode);
 	dget(dentry);
 	fsnotify_create(root->d_inode, dentry);
 	binderfs_done_creating(dentry);
-
-	binder_add_device(device);
 
 	return 0;
 
