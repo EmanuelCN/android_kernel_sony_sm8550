@@ -5050,7 +5050,7 @@ static void shmem_destroy_inodecache(void)
 static int shmem_error_remove_page(struct address_space *mapping,
 				   struct page *page)
 {
-	return 0;
+	return MF_DELAYED;
 }
 
 const struct address_space_operations shmem_aops = {
