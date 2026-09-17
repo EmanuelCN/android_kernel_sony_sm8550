@@ -764,11 +764,12 @@ ssize_t ksys_pread64(unsigned int fd, char __user *buf, size_t count,
 	struct fd f;
 	ssize_t ret = -EBADF;
 
-	if (pos < 0)
-		return -EINVAL;
-
 	f = fdget(fd);
 	if (f.file) {
+		ret = -EINVAL;
+		if (pos < 0 && !unsigned_offsets(f.file))
+			goto out;
+
 		ret = -ESPIPE;
 
 		/*
@@ -783,6 +784,7 @@ ssize_t ksys_pread64(unsigned int fd, char __user *buf, size_t count,
 
 		if (f.file->f_mode & FMODE_PREAD)
 			ret = vfs_read(f.file, buf, count, &pos);
+out:
 		fdput(f);
 	}
 
@@ -809,14 +811,14 @@ ssize_t ksys_pwrite64(unsigned int fd, const char __user *buf,
 	struct fd f;
 	ssize_t ret = -EBADF;
 
-	if (pos < 0)
-		return -EINVAL;
-
 	f = fdget(fd);
 	if (f.file) {
-		ret = -ESPIPE;
-		if (f.file->f_mode & FMODE_PWRITE)  
-			ret = vfs_write(f.file, buf, count, &pos);
+		ret = -EINVAL;
+		if (pos >= 0 || unsigned_offsets(f.file)) {
+			ret = -ESPIPE;
+			if (f.file->f_mode & FMODE_PWRITE)
+				ret = vfs_write(f.file, buf, count, &pos);
+		}
 		fdput(f);
 	}
 
@@ -1153,14 +1155,14 @@ static ssize_t do_preadv(unsigned long fd, const struct iovec __user *vec,
 	struct fd f;
 	ssize_t ret = -EBADF;
 
-	if (pos < 0)
-		return -EINVAL;
-
 	f = fdget(fd);
 	if (f.file) {
-		ret = -ESPIPE;
-		if (f.file->f_mode & FMODE_PREAD)
-			ret = vfs_readv(f.file, vec, vlen, &pos, flags);
+		ret = -EINVAL;
+		if (pos >= 0 || unsigned_offsets(f.file)) {
+			ret = -ESPIPE;
+			if (f.file->f_mode & FMODE_PREAD)
+				ret = vfs_readv(f.file, vec, vlen, &pos, flags);
+		}
 		fdput(f);
 	}
 
@@ -1176,14 +1178,14 @@ static ssize_t do_pwritev(unsigned long fd, const struct iovec __user *vec,
 	struct fd f;
 	ssize_t ret = -EBADF;
 
-	if (pos < 0)
-		return -EINVAL;
-
 	f = fdget(fd);
 	if (f.file) {
-		ret = -ESPIPE;
-		if (f.file->f_mode & FMODE_PWRITE)
-			ret = vfs_writev(f.file, vec, vlen, &pos, flags);
+		ret = -EINVAL;
+		if (pos >= 0 || unsigned_offsets(f.file)) {
+			ret = -ESPIPE;
+			if (f.file->f_mode & FMODE_PWRITE)
+				ret = vfs_writev(f.file, vec, vlen, &pos, flags);
+		}
 		fdput(f);
 	}
 
