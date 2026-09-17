@@ -5676,7 +5676,7 @@ retry_avoidcopy:
 
 	/*
 	 * When the original hugepage is shared one, it does not have
-	 * anon_vma prepared.
+	 * an anon rmap prepared.
 	 */
 	if (unlikely(anon_vma_prepare(vma))) {
 		ret = VM_FAULT_OOM;
