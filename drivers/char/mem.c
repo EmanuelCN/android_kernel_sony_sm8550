@@ -534,7 +534,7 @@ static int mmap_zero(struct file *file, struct vm_area_struct *vma)
 #ifndef CONFIG_MMU
 	return -ENOSYS;
 #endif
-	if (vma->vm_flags & VM_SHARED)
+	if (vma->vm_flags & VM_MAYSHARE)
 		return shmem_zero_setup(vma);
 	vma_set_anonymous(vma);
 	return 0;
