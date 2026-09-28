@@ -155,3 +155,7 @@ config SCHED_CORE
 	  be no measurable impact on performance.
 
 
+
+config PREFERRED_CPU
+	bool
+	depends on SMP && PARAVIRT
