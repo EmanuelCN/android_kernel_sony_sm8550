@@ -1017,7 +1017,7 @@ static inline pgoff_t linear_page_index(struct vm_area_struct *vma,
 					unsigned long address)
 {
 	pgoff_t pgoff;
-	if (unlikely(is_vm_hugetlb_page(vma)))
+	if (unlikely(vma_is_hugetlb(vma)))
 		return linear_hugepage_index(vma, address);
 	pgoff = linear_page_delta(vma, address);
 	pgoff += vma_start_pgoff(vma);

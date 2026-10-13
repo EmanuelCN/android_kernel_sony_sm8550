@@ -222,11 +222,11 @@ static inline bool vma_can_userfault(struct vm_area_struct *vma,
 	if (vma->vm_flags & VM_SHADOW_STACK)
 		return false;
 
-	if (!is_vm_hugetlb_page(vma) && (vma->vm_flags & VM_SPECIAL))
+	if (!vma_is_hugetlb(vma) && (vma->vm_flags & VM_SPECIAL))
 		return false;
 
 	if ((vm_flags & VM_UFFD_MINOR) &&
-	    (!is_vm_hugetlb_page(vma) && !vma_is_shmem(vma)))
+	    (!vma_is_hugetlb(vma) && !vma_is_shmem(vma)))
 		return false;
 #ifndef CONFIG_PTE_MARKER_UFFD_WP
 	/*
@@ -237,7 +237,7 @@ static inline bool vma_can_userfault(struct vm_area_struct *vma,
 	if ((vm_flags & VM_UFFD_WP) && !vma_is_anonymous(vma))
 		return false;
 #endif
-	return vma_is_anonymous(vma) || is_vm_hugetlb_page(vma) ||
+	return vma_is_anonymous(vma) || vma_is_hugetlb(vma) ||
 	    vma_is_shmem(vma);
 }
 

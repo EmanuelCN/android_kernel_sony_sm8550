@@ -1063,7 +1063,7 @@ int pgste_perform_essa(struct mm_struct *mm, unsigned long hva, int orc,
 		return -EINVAL;
 
 	vma = vma_lookup(mm, hva);
-	if (!vma || is_vm_hugetlb_page(vma))
+	if (!vma || vma_is_hugetlb(vma))
 		return -EFAULT;
 	ptep = get_locked_pte(mm, hva, &ptl);
 	if (unlikely(!ptep))
@@ -1163,7 +1163,7 @@ int set_pgste_bits(struct mm_struct *mm, unsigned long hva,
 	pte_t *ptep;
 
 	vma = vma_lookup(mm, hva);
-	if (!vma || is_vm_hugetlb_page(vma))
+	if (!vma || vma_is_hugetlb(vma))
 		return -EFAULT;
 	ptep = get_locked_pte(mm, hva, &ptl);
 	if (unlikely(!ptep))
@@ -1194,7 +1194,7 @@ int get_pgste(struct mm_struct *mm, unsigned long hva, unsigned long *pgstep)
 	pte_t *ptep;
 
 	vma = vma_lookup(mm, hva);
-	if (!vma || is_vm_hugetlb_page(vma))
+	if (!vma || vma_is_hugetlb(vma))
 		return -EFAULT;
 	ptep = get_locked_pte(mm, hva, &ptl);
 	if (unlikely(!ptep))

@@ -181,7 +181,7 @@ static int non_atomic_pte_lookup(struct vm_area_struct *vma,
 	struct page *page;
 
 #ifdef CONFIG_HUGETLB_PAGE
-	*pageshift = is_vm_hugetlb_page(vma) ? HPAGE_SHIFT : PAGE_SHIFT;
+	*pageshift = vma_is_hugetlb(vma) ? HPAGE_SHIFT : PAGE_SHIFT;
 #else
 	*pageshift = PAGE_SHIFT;
 #endif
@@ -239,7 +239,7 @@ static int atomic_pte_lookup(struct vm_area_struct *vma, unsigned long vaddr,
 
 	*paddr = pte_pfn(pte) << PAGE_SHIFT;
 #ifdef CONFIG_HUGETLB_PAGE
-	*pageshift = is_vm_hugetlb_page(vma) ? HPAGE_SHIFT : PAGE_SHIFT;
+	*pageshift = vma_is_hugetlb(vma) ? HPAGE_SHIFT : PAGE_SHIFT;
 #else
 	*pageshift = PAGE_SHIFT;
 #endif

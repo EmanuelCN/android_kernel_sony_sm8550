@@ -743,7 +743,7 @@ static struct page *follow_page_mask(struct vm_area_struct *vma,
 	 * special hugetlb page table walking code.  This eliminates the
 	 * need to check for hugetlb entries in the general walking code.
 	 */
-	if (is_vm_hugetlb_page(vma))
+	if (vma_is_hugetlb(vma))
 		return hugetlb_follow_page_mask(vma, address, flags,
 						&ctx->page_mask);
 
@@ -978,7 +978,7 @@ static int check_vma_flags(struct vm_area_struct *vma, unsigned long gup_flags)
 			if (!(gup_flags & FOLL_FORCE))
 				return -EFAULT;
 			/* hugetlb does not support FOLL_FORCE|FOLL_WRITE. */
-			if (is_vm_hugetlb_page(vma))
+			if (vma_is_hugetlb(vma))
 				return -EFAULT;
 			/*
 			 * We used to let the write,force case do COW in a

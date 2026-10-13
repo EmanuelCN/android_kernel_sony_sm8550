@@ -1366,7 +1366,7 @@ static void __folio_set_anon(struct folio *folio, struct vm_area_struct *vma,
 	anon_vma = (void *) anon_vma + PAGE_MAPPING_ANON;
 	WRITE_ONCE(folio->mapping, (struct address_space *) anon_vma);
 	/* hugetlb folio indices are still in huge page units here */
-	if (unlikely(is_vm_hugetlb_page(vma)))
+	if (unlikely(vma_is_hugetlb(vma)))
 		folio->index = __linear_anon_page_index(vma, address) >>
 			huge_page_order(hstate_vma(vma));
 	else

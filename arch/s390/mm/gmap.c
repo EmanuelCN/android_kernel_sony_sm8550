@@ -695,7 +695,7 @@ void __gmap_zap(struct gmap *gmap, unsigned long gaddr)
 		vmaddr |= gaddr & ~PMD_MASK;
 
 		vma = vma_lookup(gmap->mm, vmaddr);
-		if (!vma || is_vm_hugetlb_page(vma))
+		if (!vma || vma_is_hugetlb(vma))
 			return;
 
 		/* Get pointer to the page table entry */
@@ -731,7 +731,7 @@ void gmap_discard(struct gmap *gmap, unsigned long from, unsigned long to)
 		 * We do not discard pages that are backed by
 		 * hugetlbfs, so we don't have to refault them.
 		 */
-		if (is_vm_hugetlb_page(vma))
+		if (vma_is_hugetlb(vma))
 			continue;
 		size = min(to - gaddr, PMD_SIZE - (gaddr & ~PMD_MASK));
 		zap_vma_range(vma, vmaddr, size, NULL);
@@ -2624,7 +2624,7 @@ static int __s390_unshare_zeropages(struct mm_struct *mm)
 		 * proof to catch unexpected zeropages in other mappings and
 		 * fail.
 		 */
-		if ((vma->vm_flags & VM_PFNMAP) || is_vm_hugetlb_page(vma))
+		if ((vma->vm_flags & VM_PFNMAP) || vma_is_hugetlb(vma))
 			continue;
 		addr = vma->vm_start;
 

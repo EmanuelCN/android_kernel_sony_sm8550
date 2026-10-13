@@ -3894,7 +3894,7 @@ next:
 static inline bool vma_not_suitable_for_thp_split(struct vm_area_struct *vma)
 {
 	return vma_is_special_huge(vma) || (vma->vm_flags & VM_IO) ||
-		    is_vm_hugetlb_page(vma);
+		    vma_is_hugetlb(vma);
 }
 
 static int split_huge_pages_pid(int pid, unsigned long vaddr_start,

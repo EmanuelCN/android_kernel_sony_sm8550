@@ -613,7 +613,7 @@ __split_vma(struct vma_iterator *vmi, struct vm_area_struct *vma,
 	 * boundary.
 	 */
 	vma_adjust_trans_huge(vma, vma->vm_start, addr, NULL);
-	if (is_vm_hugetlb_page(vma))
+	if (vma_is_hugetlb(vma))
 		hugetlb_split(vma, addr);
 
 	if (new_below) {
@@ -2298,7 +2298,7 @@ bool vma_wants_writenotify(struct vm_area_struct *vma, pgprot_t vm_page_prot)
 	 * Do we need to track softdirty? hugetlb does not support softdirty
 	 * tracking yet.
 	 */
-	if (vma_soft_dirty_enabled(vma) && !is_vm_hugetlb_page(vma))
+	if (vma_soft_dirty_enabled(vma) && !vma_is_hugetlb(vma))
 		return true;
 
 	/* Do we need write faults for uffd-wp tracking? */
@@ -2417,7 +2417,7 @@ int mm_take_all_locks(struct mm_struct *mm)
 		if (signal_pending(current))
 			goto out_unlock;
 		if (vma->vm_file && vma->vm_file->f_mapping &&
-				is_vm_hugetlb_page(vma))
+				vma_is_hugetlb(vma))
 			vm_lock_mapping(mm, vma->vm_file->f_mapping);
 	}
 
@@ -2426,7 +2426,7 @@ int mm_take_all_locks(struct mm_struct *mm)
 		if (signal_pending(current))
 			goto out_unlock;
 		if (vma->vm_file && vma->vm_file->f_mapping &&
-				!is_vm_hugetlb_page(vma))
+				!vma_is_hugetlb(vma))
 			vm_lock_mapping(mm, vma->vm_file->f_mapping);
 	}
 
@@ -2704,7 +2704,7 @@ static int __mmap_new_file_vma(struct mmap_state *map,
 	 * VMA_LOCKED_BIT and/or VMA_LOCKONFAULT_BIT flags.
 	 */
 	if (!vma_test_any_mask(vma, VMA_SPECIAL_FLAGS) && !vma_is_dax(vma) &&
-	    !is_vm_hugetlb_page(vma) && vma != get_gate_vma(current->mm)) {
+	    !vma_is_hugetlb(vma) && vma != get_gate_vma(current->mm)) {
 		const vma_flags_t mask = vma_flags_and_mask(&map->vma_flags, VMA_LOCKED_MASK);
 
 		vma_set_flags_mask(vma, mask);
@@ -2812,7 +2812,7 @@ static void __mmap_complete(struct mmap_state *map, struct vm_area_struct *vma)
 	vm_stat_account(mm, vma->vm_flags, map->pglen);
 	if (vma_test(vma, VMA_LOCKED_BIT)) {
 		if (vma_test_any_mask(vma, VMA_SPECIAL_FLAGS) ||
-		    vma_is_dax(vma) || is_vm_hugetlb_page(vma) ||
+		    vma_is_dax(vma) || vma_is_hugetlb(vma) ||
 		    vma == get_gate_vma(mm))
 			vma_clear_flags_mask(vma, VMA_LOCKED_MASK);
 		else
