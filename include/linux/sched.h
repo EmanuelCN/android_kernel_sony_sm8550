@@ -1614,7 +1614,8 @@ struct task_struct {
 		unsigned	user_dumpable:1;
 		});
 
-	ANDROID_KABI_RESERVE(3);
+	/* CPU charged while is_blocked && in_iowait. */
+	ANDROID_KABI_USE(3, int iowait_cpu);
 	ANDROID_KABI_RESERVE(4);
 	ANDROID_KABI_RESERVE(5);
 	ANDROID_KABI_RESERVE(6);
