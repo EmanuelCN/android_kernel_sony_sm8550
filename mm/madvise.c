@@ -178,14 +178,16 @@ static int madvise_update_vma(vm_flags_t new_flags,
 
 	/* vm_flags is protected by the mmap_lock held in write mode. */
 	vma_start_write(vma);
-	vm_flags_reset(vma, vma_flags_to_legacy(new_vma_flags));
 	if (set_new_anon_name) {
 		int error = replace_anon_vma_name(vma, anon_name);
 
 		if (error)
 			return error;
 		trace_android_vh_replace_anon_vma_name(vma, anon_name);
+		return 0;
 	}
+
+	vm_flags_reset(vma, vma_flags_to_legacy(new_vma_flags));
 
 	return 0;
 }
