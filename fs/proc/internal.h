@@ -13,6 +13,7 @@
 #include <linux/binfmts.h>
 #include <linux/sched/coredump.h>
 #include <linux/sched/task.h>
+#include <linux/mmap_lock.h>
 
 struct ctl_table_header;
 struct mempolicy;
@@ -309,6 +310,7 @@ struct proc_maps_private {
 	struct task_struct *task;
 	struct mm_struct *mm;
 	struct vma_iterator iter;
+	struct vma_rcu_iter rvmi;
 	loff_t last_pos;
 	bool mmap_locked;
 	struct vm_area_struct *locked_vma;
