@@ -768,6 +768,7 @@ static inline void prep_compound_tail(struct page *head, int tail_idx)
 }
 
 extern void prep_compound_page(struct page *page, unsigned int order);
+void __prep_compound_page(struct page *page, unsigned int order);
 
 extern void *memmap_alloc(phys_addr_t size, phys_addr_t align,
 			  phys_addr_t min_addr,
