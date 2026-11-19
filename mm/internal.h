@@ -24,6 +24,8 @@
 
 struct folio_batch;
 
+bool madvise_free_try_prepare_folio(struct folio *folio, int nr_mappings);
+
 /*
  * Maintains state across a page table move. The operation assumes both source
  * and destination VMAs already exist and are specified by the user.
