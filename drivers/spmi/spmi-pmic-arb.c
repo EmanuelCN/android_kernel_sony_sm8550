@@ -679,6 +679,7 @@ static void pmic_arb_chained_irq(struct irq_desc *desc)
 	/* status based dispatch */
 	bool acc_valid = false;
 	u32 irq_status = 0;
+	u16 ppid;
 
 	chained_irq_enter(chip, desc);
 
@@ -709,6 +710,13 @@ static void pmic_arb_chained_irq(struct irq_desc *desc)
 		for (i = first; i <= last; i++) {
 			/* skip if APPS is not irq owner */
 			if (pmic_arb->apid_data[i].irq_ee != pmic_arb->ee)
+				continue;
+			/* only read the status of APIDs mapped to their PPID */
+			ppid = pmic_arb->apid_data[i].ppid;
+			if (ppid >= PMIC_ARB_MAX_PPID)
+				continue;
+			apid = pmic_arb->ppid_to_apid[ppid] & ~PMIC_ARB_APID_VALID;
+			if (i != apid)
 				continue;
 
 			irq_status = readl_relaxed(
