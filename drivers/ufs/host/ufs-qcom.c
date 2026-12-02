@@ -2060,6 +2060,14 @@ static int ufs_qcom_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op,
 		return 0;
 
 	/*
+	 * Some UFS vendors need a minimum of 3 ms to enter their low power
+	 * mode after the power down request of the shutdown sequence, before
+	 * the device is reset and its supplies are cut.
+	 */
+	if (pm_op == UFS_SHUTDOWN_PM)
+		usleep_range(5000, 5100);
+
+	/*
 	 * If UniPro link is not active or OFF, PHY ref_clk, main PHY analog
 	 * power rail and low noise analog power rail for PLL can be
 	 * switched off.
