@@ -16,10 +16,12 @@
 #include <linux/of_address.h>
 #include <linux/nvmem-consumer.h>
 #include <linux/input/qpnp-power-on.h>
+#include <linux/panic_notifier.h>
 
 struct qcom_reboot_reason {
 	struct device *dev;
 	struct notifier_block reboot_nb;
+	struct notifier_block panic_nb;
 	struct nvmem_cell *nvmem_cell;
 };
 
@@ -29,25 +31,35 @@ struct poweroff_reason {
 };
 
 static struct poweroff_reason reasons[] = {
+	{ "poweroff",			0x00 },
 	{ "recovery",			0x01 },
 	{ "bootloader",			0x02 },
 	{ "rtc",			0x03 },
 	{ "dm-verity device corrupted",	0x04 },
 	{ "dm-verity enforcing",	0x05 },
 	{ "keys clear",			0x06 },
+	{ "normal",			0x07 },
+	{ "panic",			0x40 },
+	{ "hwwd",			0x41 },
+	{ "rd_ok",			0x49 },
+	{ "rd_wd",			0x4C },
+	{ "rd_space_err",		0x4D },
+	{ "rd_kp",			0x4E },
+	{ "rd_err",			0x4F },
+	{ "oem-50",			0x51 },
+	{ "oem-53",			0x60 },
+	{ "oem-4E",			0x61 },
 	{}
 };
 
-static int qcom_reboot_reason_reboot(struct notifier_block *this,
-				     unsigned long event, void *ptr)
+static struct platform_device *priv_pdev;
+static int rd_recovery;
+
+static void qcom_reboot_reason_write(struct qcom_reboot_reason *reboot,
+				     const char *cmd)
 {
-	char *cmd = ptr;
-	struct qcom_reboot_reason *reboot = container_of(this,
-		struct qcom_reboot_reason, reboot_nb);
 	struct poweroff_reason *reason;
 
-	if (!cmd)
-		return NOTIFY_OK;
 	for (reason = reasons; reason->cmd; reason++) {
 		if (!strcmp(cmd, reason->cmd)) {
 			if (reboot->nvmem_cell)
@@ -57,10 +69,67 @@ static int qcom_reboot_reason_reboot(struct notifier_block *this,
 			else
 				qpnp_pon_set_restart_reason(
 						(enum pon_restart_reason)reason->pon_reason);
-			break;
+			return;
 		}
 	}
+}
 
+static int rd_recovery_set(const char *val, const struct kernel_param *kp)
+{
+	struct qcom_reboot_reason *reboot;
+	int ret;
+
+	ret = param_set_int(val, kp);
+	if (ret)
+		return ret;
+
+	if (!priv_pdev)
+		return 0;
+
+	reboot = platform_get_drvdata(priv_pdev);
+	qcom_reboot_reason_write(reboot, rd_recovery ? "rd_wd" : "hwwd");
+
+	return 0;
+}
+
+static const struct kernel_param_ops ramdump_recovery_ops = {
+	.set = rd_recovery_set,
+	.get = param_get_int,
+};
+module_param_cb(rd_recovery, &ramdump_recovery_ops, &rd_recovery, 0644);
+
+static int qcom_reboot_reason_panic(struct notifier_block *this,
+				    unsigned long event, void *ptr)
+{
+	const char *cmd = rd_recovery ? "rd_kp" : "panic";
+	struct qcom_reboot_reason *reboot = container_of(this,
+		struct qcom_reboot_reason, panic_nb);
+
+	qcom_reboot_reason_write(reboot, cmd);
+
+	pr_info("%s: reboot cmd:%s\n", __func__, cmd);
+	return NOTIFY_OK;
+}
+
+static int qcom_reboot_reason_reboot(struct notifier_block *this,
+				     unsigned long event, void *ptr)
+{
+	const char *cmd = ptr ? ptr : "normal";
+	struct qcom_reboot_reason *reboot = container_of(this,
+		struct qcom_reboot_reason, reboot_nb);
+	struct poweroff_reason *reason;
+
+	if (event == SYS_POWER_OFF)
+		cmd = "poweroff";
+
+	for (reason = reasons; reason->cmd; reason++)
+		if (!strcmp(cmd, reason->cmd))
+			break;
+
+	/* Unknown reboot commands are reported as a normal reboot */
+	qcom_reboot_reason_write(reboot, reason->cmd ? cmd : "normal");
+
+	pr_info("%s: reboot cmd:%s\n", __func__, cmd);
 	return NOTIFY_OK;
 }
 
@@ -86,7 +155,14 @@ static int qcom_reboot_reason_probe(struct platform_device *pdev)
 	reboot->reboot_nb.priority = 255;
 	register_reboot_notifier(&reboot->reboot_nb);
 
+	reboot->panic_nb.notifier_call = qcom_reboot_reason_panic;
+	reboot->panic_nb.priority = 255;
+	atomic_notifier_chain_register(&panic_notifier_list,
+				       &reboot->panic_nb);
+
 	platform_set_drvdata(pdev, reboot);
+
+	priv_pdev = pdev;
 
 	return 0;
 }
@@ -95,6 +171,9 @@ static int qcom_reboot_reason_remove(struct platform_device *pdev)
 {
 	struct qcom_reboot_reason *reboot = platform_get_drvdata(pdev);
 
+	priv_pdev = NULL;
+	atomic_notifier_chain_unregister(&panic_notifier_list,
+					 &reboot->panic_nb);
 	unregister_reboot_notifier(&reboot->reboot_nb);
 
 	return 0;
