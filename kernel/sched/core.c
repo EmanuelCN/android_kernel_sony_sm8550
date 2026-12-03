@@ -3761,7 +3761,7 @@ int select_fallback_rq(int cpu, struct task_struct *p)
 			}
 			fallthrough;
 		case possible:
-			set_cpus_allowed_force(p, task_cpu_fallback_mask(p));
+			__set_cpus_allowed_force(p, task_cpu_fallback_mask(p));
 			state = fail;
 			break;
 		case fail:
@@ -3786,6 +3786,12 @@ out:
 	return dest_cpu;
 }
 EXPORT_SYMBOL_GPL(select_fallback_rq);
+
+static int select_fallback_rq_unlocked(int cpu, struct task_struct *p)
+{
+	guard(__task_rq_lock)(p);
+	return select_fallback_rq(cpu, p);
+}
 
 /*
  * The caller (fork, wakeup) owns p->pi_lock, ->cpus_ptr is stable.
@@ -3813,7 +3819,7 @@ int select_task_rq(struct task_struct *p, int cpu, int *wake_flags)
 	 *   not worry about this generic constraint ]
 	 */
 	if (unlikely(!is_cpu_allowed(p, cpu)))
-		cpu = select_fallback_rq(task_cpu(p), p);
+		cpu = select_fallback_rq_unlocked(task_cpu(p), p);
 
 	return cpu;
 }
@@ -8594,7 +8600,7 @@ static int __balance_push_cpu_stop(void *arg)
 	int cpu;
 
 	scoped_guard (raw_spinlock_irq, &p->pi_lock) {
-		cpu = select_fallback_rq(rq->cpu, p);
+		cpu = select_fallback_rq_unlocked(rq->cpu, p);
 
 		rq_lock(rq, &rf);
 		update_rq_clock(rq);
@@ -11446,13 +11452,13 @@ static int sched_non_preferred_cpu_push_stop(void *arg)
 
 	scoped_guard (raw_spinlock_irq, &p->pi_lock) {
 		/*
-		 * select_fallback_rq() may acquire the rq lock in case of
-		 * fallback. So call it before grabbing rq lock. If the task
+		 * The fallback helper takes the rq lock, so call it before
+		 * acquiring the lock here. If the task
 		 * migrates to another CPU before the rq lock is acquired,
 		 * subsequent validation of task's current rq will help to
 		 * safely bail out.
 		 */
-		cpu = select_fallback_rq(rq->cpu, p);
+		cpu = select_fallback_rq_unlocked(rq->cpu, p);
 		rq_lock(rq, &rf);
 		rq->npc_push_work_pending = false;
 		update_rq_clock(rq);
