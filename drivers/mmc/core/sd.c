@@ -483,6 +483,18 @@ static void sd_update_bus_speed_mode(struct mmc_card *card)
 		    SD_MODE_UHS_SDR12)) {
 			card->sd_bus_speed = UHS_SDR12_BUS_SPEED;
 	}
+
+	/*
+	 * Sony devices do not use the SD extension registers (CMD48/CMD49):
+	 * without them the SD cache, power-off notification and performance
+	 * enhancement functions stay off, as on the stock kernel.
+	 */
+	if (IS_ENABLED(CONFIG_MACH_SONY_DEVICE) &&
+	    (card->scr.cmds & SD_SCR_CMD48_SUPPORT)) {
+		pr_info("%s: disabling SD_SCR_CMD48_SUPPORT\n",
+			mmc_hostname(card->host));
+		card->scr.cmds &= ~SD_SCR_CMD48_SUPPORT;
+	}
 }
 
 static int sd_set_bus_speed_mode(struct mmc_card *card, u8 *status)
