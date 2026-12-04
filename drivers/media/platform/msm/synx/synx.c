@@ -1033,7 +1033,7 @@ int synx_get_status(struct synx_session session_id, s32 h_synx)
 	synx_data = synx_util_acquire_handle(client, h_synx);
 	synx_obj = synx_util_obtain_object(synx_data);
 	if (!synx_obj || !synx_obj->fence) {
-		pr_err("%s: [sess: %u] invalid handle access %d\n",
+		pr_err_ratelimited("%s: [sess: %u] invalid handle access %d\n",
 			__func__, client->id, h_synx);
 		rc = SYNX_STATE_INVALID;
 		goto fail;
