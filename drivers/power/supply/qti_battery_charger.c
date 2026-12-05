@@ -1572,6 +1572,17 @@ static const struct battery_chg_match_data battery_chg_match_data_waipio = {
 	.wls_psy_desc		= &wls_psy_desc_waipio,
 };
 
+/*
+ * The kalama ADSP charger firmware answers the battery properties that
+ * the waipio firmware knows, but rejects BATT_CHG_CTRL_END_THR and
+ * BATT_CURR_AVG (rc=514), while its wireless service still serves
+ * input current limit and temperature.
+ */
+static const struct battery_chg_match_data battery_chg_match_data_kalama = {
+	.batt_psy_desc		= &batt_psy_desc_waipio,
+	.wls_psy_desc		= &wls_psy_desc,
+};
+
 static int battery_chg_init_psy(struct battery_chg_dev *bcdev)
 {
 	struct power_supply_config psy_cfg = {};
@@ -2846,6 +2857,10 @@ static const struct of_device_id battery_chg_match_table[] = {
 	{
 		.compatible = "qcom,waipio-battery-charger",
 		.data = &battery_chg_match_data_waipio,
+	},
+	{
+		.compatible = "qcom,kalama-battery-charger",
+		.data = &battery_chg_match_data_kalama,
 	},
 	{},
 };
