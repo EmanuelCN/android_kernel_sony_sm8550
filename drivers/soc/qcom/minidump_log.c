@@ -46,7 +46,6 @@
 
 #include <linux/sched/cputime.h>
 #include "../../../kernel/sched/sched.h"
-#include <linux/sched/walt.h>
 
 #include <linux/kdebug.h>
 #include <linux/thread_info.h>
@@ -866,9 +865,6 @@ static void md_dump_runqueues(void)
 	struct rt_rq  *rt;
 	struct cfs_rq *cfs;
 	struct task_struct *p, *t;
-#if IS_ENABLED(CONFIG_SCHED_WALT)
-	struct walt_task_struct *wts;
-#endif
 
 	if (!md_runq_seq_buf)
 		return;
@@ -900,10 +896,6 @@ static void md_dump_runqueues(void)
 	seq_buf_printf(md_runq_seq_buf, "%*s", 4, "CPU");
 	seq_buf_printf(md_runq_seq_buf, "%*s", 5, "Prio");
 	seq_buf_printf(md_runq_seq_buf, "%*s", 6, "State");
-#if IS_ENABLED(CONFIG_SCHED_WALT)
-	seq_buf_printf(md_runq_seq_buf, "%*s", 17, "Last_enqueued_ts");
-	seq_buf_printf(md_runq_seq_buf, "%*s", 16, "Last_sleep_ts");
-#endif
 	seq_buf_printf(md_runq_seq_buf, "\n");
 
 	for_each_process_thread(p, t) {
@@ -920,11 +912,6 @@ static void md_dump_runqueues(void)
 		seq_buf_printf(md_runq_seq_buf, "%4d", t->thread_info.cpu);
 		seq_buf_printf(md_runq_seq_buf, "%5d", t->prio);
 		seq_buf_printf(md_runq_seq_buf, "%*s", 6, md_get_task_state(t));
-#if IS_ENABLED(CONFIG_SCHED_WALT)
-		wts = (struct walt_task_struct *) t->android_vendor_data1;
-		seq_buf_printf(md_runq_seq_buf, "%17llu", wts->last_enqueued_ts);
-		seq_buf_printf(md_runq_seq_buf, "%16llu", wts->last_sleep_ts);
-#endif
 		seq_buf_printf(md_runq_seq_buf, "\n");
 	}
 }

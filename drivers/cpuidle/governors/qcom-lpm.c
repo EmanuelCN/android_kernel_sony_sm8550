@@ -15,9 +15,6 @@
 #include <linux/pm_runtime.h>
 #include <linux/pm_qos.h>
 #include <linux/sched/idle.h>
-#if IS_ENABLED(CONFIG_SCHED_WALT)
-#include <linux/sched/walt.h>
-#endif
 #include <linux/smp.h>
 #include <linux/spinlock.h>
 #include <linux/string.h>
@@ -62,10 +59,6 @@ static inline bool check_cpu_isactive(int cpu)
 
 static bool lpm_disallowed(s64 sleep_ns, int cpu)
 {
-#if IS_ENABLED(CONFIG_SCHED_WALT)
-	struct lpm_cpu *cpu_gov = per_cpu_ptr(&lpm_cpu_data, cpu);
-	uint64_t bias_time = 0;
-#endif
 
 	if (suspend_in_progress)
 		return true;
@@ -76,13 +69,6 @@ static bool lpm_disallowed(s64 sleep_ns, int cpu)
 	if ((sleep_disabled || sleep_ns < 0))
 		return true;
 
-#if IS_ENABLED(CONFIG_SCHED_WALT)
-	if (!sched_lpm_disallowed_time(cpu, &bias_time)) {
-		cpu_gov->last_idx = 0;
-		cpu_gov->bias = bias_time;
-		return true;
-	}
-#endif
 	return false;
 }
 

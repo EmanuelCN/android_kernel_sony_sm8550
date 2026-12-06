@@ -144,15 +144,6 @@ config QCOM_CPUCP
          the subsystems.
          If unsure, say n.
 
-config QCOM_CPUCP_FAST
-        tristate "Qualcomm Technologies, Inc. CPUCP FAST driver"
-        depends on QCOM_CPUCP
-        help
-	 Qualcomm Technologies, Inc. CPUCP Firmware Assisted System Tuning driver
-	 for MSM devices. This driver gets hints from CPUCP firmware through mailbox
-	 and informs to scheduler.
-         If unsure, say n.
-
 config QTI_CPUCP_LOG
         tristate "Qualcomm Technologies Inc. HW CPUCP Logging"
         depends on QCOM_CPUCP
@@ -993,15 +984,6 @@ config MINIDUMP_MAX_ENTRIES
 	help
 	  This defines maximum number of entries to be allocated for application
 	  subsytem in Minidump table.
-
-config QCOM_HUNG_TASK_ENH
-        tristate "QTI Hung Task Enhancement"
-        depends on ARCH_QCOM
-        help
-          Add options at sysfs to enhance khungtask, allow user to
-          select and monitor tasks in black/white list mode. Also
-          processes in iowait for specific situation will be monitored
-          to avoid devices long time no response.
 
 config QCOM_ICC_BWMON
 	tristate "QCOM Interconnect Bandwidth Monitor driver"
