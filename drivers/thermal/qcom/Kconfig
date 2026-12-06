@@ -158,17 +158,6 @@ config QTI_SDPM_CLOCK_MONITOR
 	    rate into the SDPM CSR register. This driver will receive the clock
 	    list and the CSR details from devicetree.
 
-config QTI_CPU_PAUSE_COOLING_DEVICE
-	tristate "QTI CPU Pause cooling devices"
-	depends on THERMAL_OF && HOTPLUG_CPU
-	depends on ARCH_QCOM || COMPILE_TEST
-	help
-	   This enables the QTI CPU Pause cooling device. These cooling
-	   devices will be used by QTI chipset to pause a CPU from being
-	   scheduled and hence will let the CPU to power collapse.  Pausing
-	   a CPU will be used when the CPU frequency mitigation
-	   is not good enough to achieve the necessary cooling.
-
 config QTI_DEVFREQ_CDEV
 	tristate "QTI Devfreq cooling device"
 	depends on PM_DEVFREQ && THERMAL && PM_OPP

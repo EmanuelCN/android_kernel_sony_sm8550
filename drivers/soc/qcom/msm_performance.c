@@ -18,7 +18,6 @@
 #include <linux/module.h>
 #include <linux/input.h>
 #include <linux/kthread.h>
-#include <linux/sched/walt.h>
 #include <soc/qcom/msm_performance.h>
 #include <soc/qcom/pmu_lib.h>
 #include <linux/spinlock.h>
@@ -50,13 +49,6 @@ enum event_idx {
 	NO_OF_EVENT
 };
 
-enum cpu_clusters {
-	MIN = 0,
-	MID = 1,
-	MAX = 2,
-	CLUSTER_MAX
-};
-
 static struct kset *msm_perf_kset;
 static struct kobject *param_kobj;
 
@@ -72,11 +64,6 @@ static ssize_t set_cpu_max_freq(struct kobject *kobj,
 	size_t count);
 static ssize_t get_cpu_total_instruction(struct kobject *kobj,
 	struct kobj_attribute *attr, char *buf);
-static ssize_t get_core_ctl_register(struct kobject *kobj,
-	struct kobj_attribute *attr, char *buf);
-static ssize_t set_core_ctl_register(struct kobject *kobj,
-	struct kobj_attribute *attr, const char *buf,
-	size_t count);
 static ssize_t get_game_start_pid(struct kobject *kobj,
 	struct kobj_attribute *attr, char *buf);
 static ssize_t set_game_start_pid(struct kobject *kobj,
@@ -100,9 +87,6 @@ static struct kobj_attribute cpu_max_freq_attr =
 	__ATTR(cpu_max_freq, 0644, get_cpu_max_freq, set_cpu_max_freq);
 static struct kobj_attribute inst_attr =
 	__ATTR(inst, 0444, get_cpu_total_instruction, NULL);
-static struct kobj_attribute core_ctl_register_attr =
-	__ATTR(core_ctl_register, 0644, get_core_ctl_register,
-	set_core_ctl_register);
 static struct kobj_attribute evnt_gplaf_pid_attr =
 	__ATTR(evnt_gplaf_pid, 0644, get_game_start_pid, set_game_start_pid);
 #ifdef CONFIG_QTI_PLH
@@ -116,7 +100,6 @@ static struct attribute *param_attrs[] = {
 	&cpu_min_freq_attr.attr,
 	&cpu_max_freq_attr.attr,
 	&inst_attr.attr,
-	&core_ctl_register_attr.attr,
 	&evnt_gplaf_pid_attr.attr,
 #ifdef CONFIG_QTI_PLH
 	&plh_log_level_attr.attr,
@@ -199,10 +182,6 @@ struct events {
 static struct events events_group;
 static struct task_struct *events_notify_thread;
 
-static unsigned int aggr_big_nr;
-static unsigned int aggr_top_load;
-static unsigned int top_load[CLUSTER_MAX];
-static unsigned int curr_cap[CLUSTER_MAX];
 static atomic_t game_status_pid;
 static bool ready_for_freq_updates;
 
@@ -486,56 +465,7 @@ static ssize_t show_perf_gfx_evts(struct kobject *kobj,
 static struct kobj_attribute gfx_event_info_attr =
 __ATTR(gfx_evt, 0444, show_perf_gfx_evts, NULL);
 
-static ssize_t show_big_nr(struct kobject *kobj,
-			   struct kobj_attribute *attr,
-			   char *buf)
-{
-	return scnprintf(buf, PAGE_SIZE, "%u\n", aggr_big_nr);
-}
-
-static struct kobj_attribute big_nr_attr =
-__ATTR(aggr_big_nr, 0444, show_big_nr, NULL);
-
-static ssize_t show_top_load(struct kobject *kobj,
-				 struct kobj_attribute *attr,
-				 char *buf)
-{
-	return scnprintf(buf, PAGE_SIZE, "%u\n", aggr_top_load);
-}
-
-static struct kobj_attribute top_load_attr =
-__ATTR(aggr_top_load, 0444, show_top_load, NULL);
-
-
-static ssize_t show_top_load_cluster(struct kobject *kobj,
-				 struct kobj_attribute *attr,
-				 char *buf)
-{
-	return scnprintf(buf, PAGE_SIZE, "%u %u %u\n",
-					top_load[MIN], top_load[MID],
-					top_load[MAX]);
-}
-
-static struct kobj_attribute cluster_top_load_attr =
-__ATTR(top_load_cluster, 0444, show_top_load_cluster, NULL);
-
-static ssize_t show_curr_cap_cluster(struct kobject *kobj,
-				 struct kobj_attribute *attr,
-				 char *buf)
-{
-	return scnprintf(buf, PAGE_SIZE, "%u %u %u\n",
-					curr_cap[MIN], curr_cap[MID],
-					curr_cap[MAX]);
-}
-
-static struct kobj_attribute cluster_curr_cap_attr =
-__ATTR(curr_cap_cluster, 0444, show_curr_cap_cluster, NULL);
-
 static struct attribute *notify_attrs[] = {
-	&big_nr_attr.attr,
-	&top_load_attr.attr,
-	&cluster_top_load_attr.attr,
-	&cluster_curr_cap_attr.attr,
 	&gfx_event_info_attr.attr,
 	NULL,
 };
@@ -799,67 +729,6 @@ static int init_events_group(void)
 	events_group.init_success = true;
 
 	return 0;
-}
-
-static void nr_notify_userspace(struct work_struct *work)
-{
-	sysfs_notify(notify_kobj, NULL, "aggr_top_load");
-	sysfs_notify(notify_kobj, NULL, "aggr_big_nr");
-	sysfs_notify(notify_kobj, NULL, "top_load_cluster");
-	sysfs_notify(notify_kobj, NULL, "curr_cap_cluster");
-}
-
-static int msm_perf_core_ctl_notify(struct notifier_block *nb,
-					unsigned long unused,
-					void *data)
-{
-	static DECLARE_WORK(sysfs_notify_work, nr_notify_userspace);
-	struct core_ctl_notif_data *d = data;
-	int cluster = 0;
-
-	for (cluster = 0; cluster < CLUSTER_MAX; cluster++) {
-		top_load[cluster] = d->ta_util_pct[cluster];
-		curr_cap[cluster] = d->cur_cap_pct[cluster];
-	}
-	aggr_top_load = d->coloc_load_pct;
-	aggr_big_nr = d->nr_big;
-
-	schedule_work(&sysfs_notify_work);
-	return NOTIFY_OK;
-}
-
-static struct notifier_block msm_perf_nb = {
-	.notifier_call = msm_perf_core_ctl_notify
-};
-
-static bool core_ctl_register;
-static ssize_t get_core_ctl_register(struct kobject *kobj,
-	struct kobj_attribute *attr, char *buf)
-{
-	return scnprintf(buf, PAGE_SIZE, "%c\n", core_ctl_register ? 'Y' : 'N');
-}
-
-static ssize_t set_core_ctl_register(struct kobject *kobj,
-	struct kobj_attribute *attr, const char *buf, size_t count)
-{
-	bool old_val = core_ctl_register;
-	int ret;
-
-	ret = kstrtobool(buf, &core_ctl_register);
-	if (ret < 0) {
-		pr_err("msm_perf: getting new core_ctl_register failed, ret=%d\n", ret);
-		return ret;
-	}
-
-	if (core_ctl_register == old_val)
-		return count;
-
-	if (core_ctl_register)
-		core_ctl_notifier_register(&msm_perf_nb);
-	else
-		core_ctl_notifier_unregister(&msm_perf_nb);
-
-	return count;
 }
 
 void  msm_perf_events_update(enum evt_update_t update_typ,

@@ -23,7 +23,6 @@
 #include <linux/sizes.h>
 #include <linux/arch_topology.h>
 #include <linux/cpufreq.h>
-#include <linux/sched/walt.h>
 #include <soc/qcom/dcvs.h>
 #include <trace/hooks/sched.h>
 #include "bwmon.h"
@@ -383,12 +382,6 @@ static BWMON_ATTR_RW(ab_scale);
 show_attr(second_ab_scale);
 store_attr(second_ab_scale, 0U, 200U);
 static BWMON_ATTR_RW(second_ab_scale);
-show_attr(use_sched_boost);
-store_attr(use_sched_boost, 0U, 1U);
-static BWMON_ATTR_RW(use_sched_boost);
-show_attr(sched_boost_freq);
-store_attr(sched_boost_freq, 0U, 8192000U);
-static BWMON_ATTR_RW(sched_boost_freq);
 show_list_attr(mbps_zones, NUM_MBPS_ZONES);
 store_list_attr(mbps_zones, NUM_MBPS_ZONES, 0U, UINT_MAX);
 static BWMON_ATTR_RW(mbps_zones);
@@ -419,8 +412,6 @@ static struct attribute *bwmon_attrs[] = {
 	&mbps_zones.attr,
 	&throttle_adj.attr,
 	&second_vote_limit.attr,
-	&use_sched_boost.attr,
-	&sched_boost_freq.attr,
 	NULL,
 };
 ATTRIBUTE_GROUPS(bwmon);
@@ -812,9 +803,6 @@ static bool bwmon_update_cur_freq(struct hwmon_node *node)
 	new_freq.ib = MBPS_TO_KHZ(new_freq.ib, hw->dcvs_width);
 	new_freq.ib = max(new_freq.ib, node->min_freq);
 	new_freq.ib = min(new_freq.ib, node->max_freq);
-	/* sched_boost_freq is intentionally not limited by max_freq */
-	if (node->cur_sched_boost)
-		new_freq.ib = max(new_freq.ib, node->sched_boost_freq);
 	primary_ib_mbps = KHZ_TO_MBPS(new_freq.ib, hw->dcvs_width);
 
 	if (new_freq.ib != node->cur_freqs[0].ib ||
@@ -830,9 +818,8 @@ static bool bwmon_update_cur_freq(struct hwmon_node *node)
 							hw->second_dcvs_width);
 			else
 				node->cur_freqs[1].ib = 0;
-			if (!node->cur_sched_boost)
-				node->cur_freqs[1].ib = min(node->cur_freqs[1].ib,
-							hw->second_vote_limit);
+			node->cur_freqs[1].ib = min(node->cur_freqs[1].ib,
+						hw->second_vote_limit);
 			if (hw->second_dcvs_width)
 				node->cur_freqs[1].ab = MBPS_TO_KHZ(primary_ab_mbps,
 							hw->second_dcvs_width);
@@ -890,30 +877,20 @@ static void bwmon_jiffies_update_cb(void *unused, void *extra)
 	unsigned long flags;
 	ktime_t now = ktime_get();
 	s64 delta_ns;
-	bool sched_update = false, low_power_update = false;
-	int new_boost_state = -1;
+	bool low_power_update = false;
 
 	spin_lock_irqsave(&list_lock, flags);
 	list_for_each_entry(node, &hwmon_list, list) {
 		hw = node->hw;
 		if (!hw->is_active)
 			continue;
-		if (node->use_sched_boost) {
-			if (new_boost_state == -1)
-				new_boost_state = should_boost_bus_dcvs();
-			if (new_boost_state != node->cur_sched_boost)
-				sched_update = true;
-			node->cur_sched_boost = new_boost_state;
-		} else {
-			node->cur_sched_boost = false;
-		}
 		if (node->low_power_io_percent_enabled)
 			low_power_update = should_trigger_low_power_update(node);
 		else
 			node->use_low_power_io_percent = false;
 		delta_ns = now - hw->last_update_ts + HALF_TICK_NS;
 		if (delta_ns > ms_to_ktime(hw->node->window_ms)
-				|| sched_update || low_power_update) {
+				|| low_power_update) {
 			queue_work(bwmon_wq, &hw->work);
 			hw->last_update_ts = now;
 		}
