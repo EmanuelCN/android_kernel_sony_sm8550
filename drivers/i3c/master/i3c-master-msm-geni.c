@@ -3959,7 +3959,7 @@ static int geni_i3c_probe(struct platform_device *pdev)
 	}
 
 	INIT_WORK(&gi3c->hj_wd, geni_i3c_hotjoin);
-	gi3c->hj_wq = alloc_workqueue("%s", 0, 0, dev_name(gi3c->se.dev));
+	gi3c->hj_wq = alloc_workqueue("%s", WQ_PERCPU, 0, dev_name(gi3c->se.dev));
 	geni_i3c_enable_hotjoin_irq(gi3c, true);
 	device_create_file(gi3c->se.dev, &dev_attr_capture_kpi);
 

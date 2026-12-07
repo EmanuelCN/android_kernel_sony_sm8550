@@ -1796,7 +1796,7 @@ static int adc5_get_dt_channel_data(struct adc5_chip *adc,
 
 		if (prop->adc_tm == ADC_TM_NON_THERMAL) {
 			prop->req_wq = alloc_workqueue(
-				"adc_tm_notify_wq", WQ_HIGHPRI, 0);
+				"adc_tm_notify_wq", WQ_HIGHPRI | WQ_PERCPU, 0);
 			if (!prop->req_wq) {
 				pr_err("Requesting priority wq failed\n");
 				return -ENOMEM;

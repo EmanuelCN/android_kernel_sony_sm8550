@@ -1251,7 +1251,7 @@ static int rproc_slate_driver_probe(struct platform_device *pdev)
 	slate->reboot_nb.notifier_call = slate_app_reboot_notify;
 	register_reboot_notifier(&slate->reboot_nb);
 
-	slate->slate_queue = alloc_workqueue("slate_queue", 0, 0);
+	slate->slate_queue = alloc_workqueue("slate_queue", WQ_PERCPU, 0);
 	if (!slate->slate_queue) {
 		dev_err(slate->dev, "%s: creation of slate_queue failed\n",
 				__func__);
