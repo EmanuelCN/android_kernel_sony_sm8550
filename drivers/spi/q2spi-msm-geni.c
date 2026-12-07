@@ -4500,7 +4500,7 @@ static int q2spi_geni_probe(struct platform_device *pdev)
 	q2spi->port_release = true;
 	q2spi->q2spi_sleep_cmd_enable = false;
 
-	q2spi->kworker = kthread_create_worker(0, "kthread_q2spi");
+	q2spi->kworker = kthread_run_worker(0, "kthread_q2spi");
 	if (IS_ERR(q2spi->kworker)) {
 		Q2SPI_ERROR(q2spi, "Err failed to create message pump kworker\n");
 		ret = PTR_ERR(q2spi->kworker);
