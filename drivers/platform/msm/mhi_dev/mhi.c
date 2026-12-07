@@ -4939,7 +4939,7 @@ static int mhi_dev_basic_init(struct mhi_dev_ctx *mhictx, int vf_id)
 
 	INIT_WORK(&mhi->pcie_event, mhi_dev_pcie_handle_event);
 	mhi->pcie_event_wq = alloc_workqueue("mhi_dev_pcie_event_wq",
-							WQ_HIGHPRI, 1);
+							WQ_HIGHPRI | WQ_PERCPU, 1);
 	if (!mhi->pcie_event_wq) {
 		dev_err(&pdev->dev, "mhi pcie ev_wq alloc failed\n");
 		rc = -ENOMEM;
@@ -5240,7 +5240,7 @@ static int mhi_dev_resume_mmio_mhi_init(struct mhi_dev *mhi_ctx)
 	INIT_WORK(&mhi_ctx->chdb_ctrl_work, mhi_dev_scheduler);
 
 	mhi_ctx->pending_ring_wq = alloc_workqueue("mhi_pending_wq",
-							WQ_HIGHPRI, 0);
+							WQ_HIGHPRI | WQ_PERCPU, 0);
 	if (!mhi_ctx->pending_ring_wq) {
 		rc = -ENOMEM;
 		mutex_unlock(&mhi_ctx->mhi_lock);
@@ -5254,7 +5254,7 @@ static int mhi_dev_resume_mmio_mhi_init(struct mhi_dev *mhi_ctx)
 	INIT_WORK(&mhi_ctx->re_init, mhi_dev_reinit);
 
 	mhi_ctx->ring_init_wq = alloc_workqueue("mhi_ring_init_cb_wq",
-							WQ_HIGHPRI, 0);
+							WQ_HIGHPRI | WQ_PERCPU, 0);
 	if (!mhi_ctx->ring_init_wq) {
 		rc = -ENOMEM;
 		mutex_unlock(&mhi_ctx->mhi_lock);

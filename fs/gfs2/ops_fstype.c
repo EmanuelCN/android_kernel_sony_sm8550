@@ -1211,7 +1211,7 @@ static int gfs2_fill_super(struct super_block *sb, struct fs_context *fc)
 	snprintf(sdp->sd_fsname, sizeof(sdp->sd_fsname), "%s", sdp->sd_table_name);
 
 	sdp->sd_delete_wq = alloc_workqueue("gfs2-delete/%s",
-			WQ_MEM_RECLAIM | WQ_FREEZABLE, 0, sdp->sd_fsname);
+			WQ_MEM_RECLAIM | WQ_FREEZABLE | WQ_PERCPU, 0, sdp->sd_fsname);
 	error = -ENOMEM;
 	if (!sdp->sd_delete_wq)
 		goto fail_free;
