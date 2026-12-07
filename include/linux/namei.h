@@ -74,6 +74,7 @@ int vfs_path_lookup(struct dentry *, struct vfsmount *, const char *,
 
 extern struct dentry *try_lookup_one_len(const char *, struct dentry *, int);
 extern struct dentry *lookup_one_len(const char *, struct dentry *, int);
+struct dentry *lookup_noperm(const struct qstr *name, struct dentry *base);
 extern struct dentry *lookup_one_len_unlocked(const char *, struct dentry *, int);
 extern struct dentry *lookup_positive_unlocked(const char *, struct dentry *, int);
 struct dentry *lookup_one(struct mnt_idmap *, const char *, struct dentry *, int);
