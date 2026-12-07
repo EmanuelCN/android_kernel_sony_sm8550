@@ -371,7 +371,7 @@ void gzvm_vm_irqfd_release(struct gzvm *gzvm)
  */
 int gzvm_drv_irqfd_init(void)
 {
-	irqfd_cleanup_wq = alloc_workqueue("gzvm-irqfd-cleanup", 0, 0);
+	irqfd_cleanup_wq = alloc_workqueue("gzvm-irqfd-cleanup", WQ_PERCPU, 0);
 	if (!irqfd_cleanup_wq)
 		return -ENOMEM;
 
