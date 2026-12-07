@@ -280,14 +280,16 @@ static int do_signalfd4(int ufd, sigset_t *mask, int flags)
 		if (ufd < 0)
 			kfree(ctx);
 	} else {
+		struct file *file;
 		struct fd f = fdget(ufd);
 		if (!f.file)
 			return -EBADF;
-		ctx = f.file->private_data;
-		if (f.file->f_op != &signalfd_fops) {
+		file = verify_file(f.file, &signalfd_fops);
+		if (!file) {
 			fdput(f);
 			return -EINVAL;
 		}
+		ctx = file->private_data;
 		spin_lock_irq(&current->sighand->siglock);
 		ctx->sigmask = *mask;
 		spin_unlock_irq(&current->sighand->siglock);
