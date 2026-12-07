@@ -1222,6 +1222,9 @@ size_t determine_memmap_size(size_t dmabuf_size)
 	size_t memmap_size, total_memblock_size;
 	size_t memmap_per_section, remaining_memblock_size;
 
+	if (!IS_ENABLED(CONFIG_MEMORY_HOTPLUG))
+		return 0;
+
 	memmap_per_section = PAGES_PER_SECTION * sizeof(struct page);
 
 	remaining_memblock_size = memory_block_size_bytes() - memmap_per_section;
@@ -1245,6 +1248,9 @@ int prepare_altmap(struct mem_buf_dmabuf_obj *obj,
 	phys_addr_t memmap_base;
 	uint64_t memmap_size;
 	struct vmem_altmap *mhp_altmap;
+
+	if (!IS_ENABLED(CONFIG_MEMORY_HOTPLUG))
+		return -EOPNOTSUPP;
 
 	size = offsetof(struct gh_sgl_desc, sgl_entries[1]);
 	gh_sgl = kzalloc(size, GFP_KERNEL);
@@ -1315,6 +1321,10 @@ struct dma_buf *mem_buf_retrieve(struct mem_buf_retrieve_kernel_arg *arg)
 
 	if (!arg->nr_acl_entries || !arg->vmids || !arg->perms)
 		return ERR_PTR(-EINVAL);
+
+	/* The received parcel needs a device-memory mapping via memremap_pages(). */
+	if (!IS_ENABLED(CONFIG_ZONE_DEVICE))
+		return ERR_PTR(-EOPNOTSUPP);
 
 	obj = kzalloc(sizeof(*obj), GFP_KERNEL);
 	if (!obj)

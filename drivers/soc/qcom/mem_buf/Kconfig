@@ -40,7 +40,7 @@ config QCOM_MEM_BUF_MSGQ
 
 config QCOM_MEM_BUF_IPA_RESERVE
 	bool "Reserve IPA space of certain size from Hypervisor"
-	depends on QCOM_MEM_BUF_GH
+	depends on QCOM_MEM_BUF_GH && MEMORY_HOTPLUG
 	help
 	  Reserve an IPA space of certain size and range from the
 	  Hypervisor which can be used for accepting memory donated
