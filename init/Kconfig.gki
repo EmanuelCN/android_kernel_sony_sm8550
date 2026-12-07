@@ -14,7 +14,7 @@ config GKI_HIDDEN_DRM_CONFIGS
 
 config GKI_HIDDEN_MCP251XFD_CONFIGS
         bool "Hidden MCP251XFD configs needed for GKI"
-        select CAN_RX_OFFLOAD
+        select CAN_RX_OFFLOAD if CAN_DEV && CAN_NETLINK
         help
           Dummy config option used to enable hidden MCP251XFD configs.
           These are normally selected implicitly when including a
