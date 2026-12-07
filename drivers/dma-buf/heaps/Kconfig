@@ -109,7 +109,7 @@ config QCOM_DMABUF_HEAPS_UBWCP_MOVABLE
 
 config QCOM_DMABUF_HEAPS_TVM_CARVEOUT
 	bool "QCOM DMA-BUF TVM Carveout Heap"
-	depends on QCOM_DMABUF_HEAPS
+	depends on QCOM_DMABUF_HEAPS && ZONE_DEVICE
 	help
 	  Choose this option to build the QCOM Trusted VM carvout heap.
 	  This heap is controlled from an ioctl, and memory is transferred
