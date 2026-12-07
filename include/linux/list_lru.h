@@ -88,6 +88,7 @@ void memcg_reparent_list_lrus(struct mem_cgroup *memcg, struct mem_cgroup *paren
  * Return value: true if the list was updated, false otherwise
  */
 bool list_lru_add(struct list_lru *lru, struct list_head *item);
+bool list_lru_add_nid(struct list_lru *lru, struct list_head *item, int nid);
 
 /**
  * list_lru_del: delete an element to the lru list
@@ -101,6 +102,7 @@ bool list_lru_add(struct list_lru *lru, struct list_head *item);
  * Return value: true if the list was updated, false otherwise
  */
 bool list_lru_del(struct list_lru *lru, struct list_head *item);
+bool list_lru_del_nid(struct list_lru *lru, struct list_head *item, int nid);
 
 /**
  * list_lru_count_one: return the number of objects currently held by @lru
