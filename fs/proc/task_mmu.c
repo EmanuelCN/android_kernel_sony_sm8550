@@ -131,8 +131,6 @@ static void release_task_mempolicy(struct proc_maps_private *priv)
 }
 #endif
 
-#ifdef CONFIG_PER_VMA_LOCK
-
 static void unlock_vma(struct proc_maps_private *priv)
 {
 	if (priv->locked_vma) {
@@ -205,33 +203,6 @@ static inline bool fallback_to_mmap_lock(struct proc_maps_private *priv,
 
 	return true;
 }
-
-#else /* CONFIG_PER_VMA_LOCK */
-
-static inline bool lock_vma_range(struct seq_file *m,
-				  struct proc_maps_private *priv)
-{
-	return mmap_read_lock_killable(priv->mm) == 0;
-}
-
-static inline void unlock_vma_range(struct proc_maps_private *priv)
-{
-	mmap_read_unlock(priv->mm);
-}
-
-static struct vm_area_struct *get_next_vma(struct proc_maps_private *priv,
-					   loff_t last_pos)
-{
-	return vma_next(&priv->iter);
-}
-
-static inline bool fallback_to_mmap_lock(struct proc_maps_private *priv,
-					 loff_t pos)
-{
-	return false;
-}
-
-#endif /* CONFIG_PER_VMA_LOCK */
 
 static struct vm_area_struct *proc_get_vma(struct seq_file *m, loff_t *ppos)
 {
