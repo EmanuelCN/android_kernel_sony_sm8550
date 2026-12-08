@@ -2238,17 +2238,11 @@ kfree_rcu_shrink_scan(struct shrinker *shrink, struct shrink_control *sc)
 	return freed == 0 ? SHRINK_STOP : freed;
 }
 
-static struct shrinker kfree_rcu_shrinker = {
-	.count_objects = kfree_rcu_shrink_count,
-	.scan_objects = kfree_rcu_shrink_scan,
-	.batch = 0,
-	.seeks = DEFAULT_SEEKS,
-};
-
 void __init kvfree_rcu_init(void)
 {
 	int cpu;
 	int i, j;
+	struct shrinker *kfree_rcu_shrinker;
 
 	rcu_reclaim_wq = alloc_workqueue("kvfree_rcu_reclaim",
 			WQ_UNBOUND | WQ_MEM_RECLAIM, 0);
@@ -2285,8 +2279,16 @@ void __init kvfree_rcu_init(void)
 		krcp->initialized = true;
 	}
 
-	if (register_shrinker(&kfree_rcu_shrinker, "slab-kvfree-rcu"))
-		pr_err("Failed to register kfree_rcu() shrinker!\n");
+	kfree_rcu_shrinker = shrinker_alloc(0, "slab-kvfree-rcu");
+	if (!kfree_rcu_shrinker) {
+		pr_err("Failed to allocate kfree_rcu() shrinker!\n");
+		return;
+	}
+
+	kfree_rcu_shrinker->count_objects = kfree_rcu_shrink_count;
+	kfree_rcu_shrinker->scan_objects = kfree_rcu_shrink_scan;
+
+	shrinker_register(kfree_rcu_shrinker);
 }
 
 #endif /* CONFIG_KVFREE_RCU_BATCHED */
