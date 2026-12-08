@@ -105,7 +105,7 @@ static void __folio_put_small(struct folio *folio)
 {
 	page_cache_release(folio);
 	mem_cgroup_uncharge(folio);
-	free_unref_page(&folio->page, 0);
+	free_frozen_pages(&folio->page, 0);
 }
 
 static void __folio_put_large(struct folio *folio)
