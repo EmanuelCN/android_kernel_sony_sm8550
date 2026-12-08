@@ -271,11 +271,14 @@ static inline u64 read_event(struct event_data *event, bool local)
 	} else {
 		if (!event->pevent)
 			return event->cached_count;
-		if (local)
-			perf_event_read_local(event->pevent, &total, NULL, NULL);
-		else
+		if (local) {
+			ret = perf_event_read_local(event->pevent, &total, NULL, NULL);
+			if (ret)
+				return event->cached_count;
+		} else {
 			total = perf_event_read_value(event->pevent, &enabled,
 								&running);
+		}
 	}
 	event->cached_count = total;
 
