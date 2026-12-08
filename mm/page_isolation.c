@@ -102,6 +102,13 @@ static struct page *has_unmovable_pages(unsigned long start_pfn, unsigned long e
 		}
 
 		/*
+		 * Slab pages are frozen: do not take their reference count of zero
+		 * for that of a free page.
+		 */
+		if (PageSlab(page))
+			return page;
+
+		/*
 		 * We can't use page_count without pin a page
 		 * because another CPU can free compound page.
 		 * This check already skips compound tails of THP

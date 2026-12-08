@@ -100,7 +100,6 @@ int set_memory_block_size_order(unsigned int order);
 struct memory_notify {
 	unsigned long start_pfn;
 	unsigned long nr_pages;
-	int status_change_nid_normal;
 	int status_change_nid;
 };
 
