@@ -10,6 +10,7 @@
 #include <linux/pagemap.h>
 #include <linux/rmap.h>
 
+#include "../internal.h"
 #include "ops-common.h"
 
 /*
@@ -44,7 +45,7 @@ void damon_ptep_mkold(pte_t *pte, struct vm_area_struct *vma, unsigned long addr
 	if (!folio)
 		return;
 
-	if (ptep_clear_young_notify(vma, addr, pte))
+	if (test_and_clear_young_ptes_notify(vma, addr, pte, 1))
 		folio_set_young(folio);
 
 	folio_set_idle(folio);
@@ -59,7 +60,7 @@ void damon_pmdp_mkold(pmd_t *pmd, struct vm_area_struct *vma, unsigned long addr
 	if (!folio)
 		return;
 
-	if (pmdp_clear_young_notify(vma, addr, pmd))
+	if (pmdp_test_and_clear_young_notify(vma, addr, pmd))
 		folio_set_young(folio);
 
 	folio_set_idle(folio);
