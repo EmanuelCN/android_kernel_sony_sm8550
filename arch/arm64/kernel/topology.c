@@ -195,7 +195,12 @@ int arch_freq_get_on_cpu(int cpu)
 	struct amu_cntr_sample *amu_sample;
 	unsigned int start_cpu = cpu;
 	unsigned long last_update;
+	unsigned int freq;
 	u64 scale;
+
+	freq = fie_get_cpu_freq(cpu, AMU_SAMPLE_EXP_MS);
+	if (freq)
+		return freq;
 
 	if (!amu_fie_cpu_supported(cpu) || !arch_scale_freq_ref(cpu))
 		return -EOPNOTSUPP;

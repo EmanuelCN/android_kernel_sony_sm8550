@@ -28,10 +28,12 @@ struct fie_cpu {
 	struct fie_sample throttle_window;
 	u64 last_count;
 	u64 window_start;
+	u64 window_end;
+	u64 freq_sample_end;
+	unsigned int freq_khz;
 	bool use_timer;
 	bool initialized;
 	bool idle;
-	bool ready;
 	bool stale;
 };
 
@@ -135,10 +137,56 @@ bool fie_cpu_enabled(unsigned int cpu)
 	rcu_read_lock();
 	sample = rcu_dereference(per_cpu(fie_cpu_data, cpu));
 	if (sample)
-		enabled = READ_ONCE(sample->ready);
+		enabled = READ_ONCE(sample->freq_khz) != 0;
 	rcu_read_unlock();
 
 	return enabled;
+}
+
+static unsigned int fie_recent_freq(struct fie_cpu *sample, u64 max_age)
+{
+	unsigned long flags;
+	unsigned int freq = 0;
+
+	raw_spin_lock_irqsave(&sample->lock, flags);
+	if (sample->freq_khz &&
+	    arch_timer_read_counter() - sample->freq_sample_end <= max_age)
+		freq = sample->freq_khz;
+	raw_spin_unlock_irqrestore(&sample->lock, flags);
+
+	return freq;
+}
+
+unsigned int fie_get_cpu_freq(unsigned int cpu, unsigned int max_age_ms)
+{
+	u64 max_age = (u64)fie_timer_rate * max_age_ms / MSEC_PER_SEC;
+	struct fie_domain *domain;
+	struct fie_cpu *sample;
+	unsigned int freq = 0;
+	unsigned int peer;
+
+	rcu_read_lock();
+	sample = rcu_dereference(per_cpu(fie_cpu_data, cpu));
+	if (!sample)
+		goto out;
+
+	if (cpu_active(cpu))
+		freq = fie_recent_freq(sample, max_age);
+	if (freq)
+		goto out;
+
+	/* An active sibling can measure the same frequency domain. */
+	domain = sample->domain;
+	for_each_cpu_and(peer, &domain->cpus, cpu_active_mask) {
+		if (peer == cpu || idle_cpu(peer))
+			continue;
+		freq = fie_recent_freq(per_cpu_ptr(domain->samples, peer), max_age);
+		if (freq)
+			break;
+	}
+out:
+	rcu_read_unlock();
+	return freq;
 }
 
 static struct fie_sample fie_read_counters(bool use_timer)
@@ -192,6 +240,7 @@ static void fie_sample_cpu(struct fie_cpu *sample, int cpu)
 			sample->window = (struct fie_sample){ };
 		sample->window.core += delta.core;
 		sample->window.constant += delta.constant;
+		sample->window_end = now;
 
 		if (!sample->throttle_window.constant)
 			sample->window_start = sample->last_count;
@@ -200,7 +249,7 @@ static void fie_sample_cpu(struct fie_cpu *sample, int cpu)
 	} else if (count.constant < sample->prev.constant || count.core < sample->prev.core) {
 		sample->window = (struct fie_sample){ };
 		sample->throttle_window = (struct fie_sample){ };
-		WRITE_ONCE(sample->ready, false);
+		WRITE_ONCE(sample->freq_khz, 0);
 	}
 	sample->prev = count;
 	sample->last_count = now;
@@ -345,7 +394,9 @@ static void fie_update_cpu(int cpu, bool local, bool publish)
 		if (freq) {
 			WRITE_ONCE(per_cpu(arch_freq_scale, cpu),
 				   (freq << SCHED_CAPACITY_SHIFT) / sample->domain->max_freq);
-			WRITE_ONCE(sample->ready, true);
+			/* A remote runqueue can publish an older sample. */
+			sample->freq_sample_end = sample->window_end;
+			WRITE_ONCE(sample->freq_khz, freq);
 		}
 	} else if (publish && sample->window.constant) {
 		sample->stale = true;
@@ -407,7 +458,7 @@ static int fie_reset_cpu(unsigned int cpu)
 		sample->initialized = false;
 		sample->idle = false;
 		sample->stale = false;
-		WRITE_ONCE(sample->ready, false);
+		WRITE_ONCE(sample->freq_khz, 0);
 		raw_spin_unlock(&sample->lock);
 		fie_set_idle(sample->domain, cpu, false);
 		local_irq_restore(flags);
