@@ -2298,14 +2298,9 @@ static unsigned long kvm_hyp_shrinker_scan(struct shrinker *shrinker,
 	return __pkvm_reclaim_hyp_alloc_mgt(sc->nr_to_scan);
 }
 
-static struct shrinker kvm_hyp_shrinker = {
-	.count_objects	= kvm_hyp_shrinker_count,
-	.scan_objects	= kvm_hyp_shrinker_scan,
-	.seeks		= DEFAULT_SEEKS,
-};
-
 static int __init kvm_hyp_init_protection(u32 hyp_va_bits)
 {
+	struct shrinker *kvm_hyp_shrinker;
 	void *addr = phys_to_virt(hyp_mem_base);
 	int ret;
 
@@ -2319,8 +2314,16 @@ static int __init kvm_hyp_init_protection(u32 hyp_va_bits)
 
 	free_hyp_pgds();
 
-	if (register_shrinker(&kvm_hyp_shrinker, "pkvm"))
-		pr_warn("Failed to register pKVM shrinker");
+	kvm_hyp_shrinker = shrinker_alloc(0, "pkvm");
+	if (!kvm_hyp_shrinker) {
+		pr_warn("Failed to allocate pKVM shrinker");
+		return 0;
+	}
+
+	kvm_hyp_shrinker->count_objects = kvm_hyp_shrinker_count;
+	kvm_hyp_shrinker->scan_objects = kvm_hyp_shrinker_scan;
+
+	shrinker_register(kvm_hyp_shrinker);
 
 	return 0;
 }

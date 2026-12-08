@@ -702,7 +702,7 @@ static inline bool mptcp_epollin_ready(const struct sock *sk)
 	 */
 	return (data_avail >= sk->sk_rcvlowat) ||
 	       (mem_cgroup_sockets_enabled && sk->sk_memcg &&
-		mem_cgroup_under_socket_pressure(sk->sk_memcg)) ||
+		mem_cgroup_sk_under_memory_pressure(sk)) ||
 	       READ_ONCE(tcp_memory_pressure);
 }
 
