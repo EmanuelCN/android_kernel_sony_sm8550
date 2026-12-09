@@ -263,11 +263,9 @@ struct swap_cluster_info {
 				 * other than list, and swap_info_struct->swap_map
 				 * elements corresponding to the swap cluster.
 				 */
-	unsigned int count:12;
-	unsigned int state:3;
-	unsigned int order:4;
-	unsigned int reserved:1;
-	unsigned int flags:4;
+	u16 count;
+	u8 flags;
+	u8 order;
 	struct list_head list;
 };
 
