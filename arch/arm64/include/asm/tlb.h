@@ -13,7 +13,7 @@
 
 static inline void __tlb_remove_table(void *_table)
 {
-	free_page_and_swap_cache((struct page *)_table);
+	free_folio_and_swap_cache(page_folio((struct page *)_table));
 }
 
 #define tlb_flush tlb_flush

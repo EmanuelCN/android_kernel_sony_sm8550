@@ -158,8 +158,8 @@ static bool folio_mmapped(struct folio *folio)
 	bool ret = false;
 
 	i_mmap_lock_read(mapping);
-	mapping_rmap_tree_foreach(vma, mapping, folio_index(folio),
-				  folio_index(folio) + folio_nr_pages(folio)) {
+	mapping_rmap_tree_foreach(vma, mapping, folio->index,
+				  folio->index + folio_nr_pages(folio)) {
 		ret = true;
 		break;
 	}

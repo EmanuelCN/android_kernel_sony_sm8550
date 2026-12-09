@@ -31,7 +31,7 @@ static inline void tlb_flush(struct mmu_gather *tlb)
  */
 static inline void __tlb_remove_table(void *table)
 {
-	free_page_and_swap_cache(table);
+	free_folio_and_swap_cache(page_folio((struct page *)table));
 }
 
 static inline void invlpg(unsigned long addr)
