@@ -2453,7 +2453,13 @@ static int rmqueue_bulk(struct zone *zone, unsigned int order,
 		 */
 		list_add_tail(&page->pcp_list, list);
 
-		if (i + 1 < count && spin_needbreak(&zone->lock)) {
+		/*
+		 * Never drop the lock for ALLOC_NOLOCK: it was taken with a
+		 * trylock and re-taking it with a blocking spin_lock may
+		 * deadlock (e.g. from NMI or when this CPU already holds it).
+		 */
+		if (i + 1 < count && !(alloc_flags & ALLOC_NOLOCK) &&
+		    spin_needbreak(&zone->lock)) {
 			spin_unlock_irqrestore(&zone->lock, flags);
 			spin_lock_irqsave(&zone->lock, flags);
 			rmqm = RMQUEUE_NORMAL;
