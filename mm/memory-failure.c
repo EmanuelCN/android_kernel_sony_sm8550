@@ -61,6 +61,7 @@
 #include <linux/shmem_fs.h>
 #include <linux/sysctl.h>
 #include "swap.h"
+#include "page_alloc.h"
 #include "internal.h"
 #include "ras/ras_event.h"
 
@@ -141,7 +142,6 @@ static struct ctl_table memory_failure_table[] = {
 		.extra1		= SYSCTL_ZERO,
 		.extra2		= SYSCTL_ONE,
 	},
-	{ }
 };
 
 /*
@@ -1394,8 +1394,8 @@ void ClearPageHWPoisonTakenOff(struct page *page)
  */
 static inline bool HWPoisonHandlable(struct page *page, unsigned long flags)
 {
-	/* Soft offline could migrate non-LRU movable pages */
-	if ((flags & MF_SOFT_OFFLINE) && __PageMovable(page))
+	/* Soft offline could migrate movable_ops pages */
+	if ((flags & MF_SOFT_OFFLINE) && page_has_movable_ops(page))
 		return true;
 
 	return PageLRU(page) || is_free_buddy_page(page);
@@ -2659,13 +2659,13 @@ static bool isolate_page(struct page *page, struct list_head *pagelist)
 	if (PageHuge(page)) {
 		isolated = folio_isolate_hugetlb(page_folio(page), pagelist);
 	} else {
-		bool lru = !__PageMovable(page);
+		bool lru = !page_has_movable_ops(page);
 
 		if (lru)
 			isolated = isolate_lru_page(page);
 		else
-			isolated = isolate_movable_page(page,
-							ISOLATE_UNEVICTABLE);
+			isolated = isolate_movable_ops_page(page,
+							    ISOLATE_UNEVICTABLE);
 
 		if (isolated) {
 			list_add(&page->lru, pagelist);

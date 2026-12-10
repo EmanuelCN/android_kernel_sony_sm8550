@@ -1022,7 +1022,7 @@ static unsigned long get_anon_movable_pages(
 			unsigned long freepage_order;
 
 			freepage_order = READ_ONCE(page_private(page));
-			if (freepage_order > 0 && freepage_order < MAX_ORDER)
+			if (freepage_order > 0 && freepage_order < MAX_PAGE_ORDER)
 				pfn += (1 << page_private(page)) - 1;
 			continue;
 		}
