@@ -285,27 +285,32 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
 		 */
 		curr->cpu = cpu;
 		sync_idle = sync && cpu == this_cpu &&
-			    rq->nr_running - cfs_h_nr_delayed(rq) == 1;
+			    rq->nr_running - cfs_h_nr_delayed(rq) == 1 &&
+			    rcu_dereference_raw(rq->donor) == current;
 		if (sync_idle && rt && rt_task(current))
 			sync_idle = !dl_task(current) &&
 				    should_honor_rt_sync(rq, p, true);
 		curr->rt_blocked = false;
 		curr->rt_pinned = false;
 		if (rt) {
-			struct task_struct *rq_curr = rcu_dereference_raw(rq->curr);
-			bool rt_handoff = sync_idle && rq_curr == current &&
-					  rt_task(rq_curr);
+			struct task_struct *donor = rcu_dereference_raw(rq->donor);
+			bool rt_handoff = sync_idle && donor == current &&
+					  rt_task(donor);
 
-			if ((rq_curr && rt_task(rq_curr) && !rt_handoff &&
-			     rq_curr->prio <= p->prio) ||
+			if ((donor && rt_task(donor) && !rt_handoff &&
+			     donor->prio <= p->prio) ||
 			    READ_ONCE(rq->dl.dl_nr_running) ||
 			    (!rt_handoff && READ_ONCE(rq->rt.rt_nr_running) &&
 			     READ_ONCE(rq->rt.highest_prio.curr) <= p->prio) ||
 			    cass_rt_group_throttled(p, cpu)) {
 				curr->rt_blocked = true;
 				sync_idle = false;
-			} else if (rq_curr && rt_task(rq_curr) && !rt_handoff) {
-				curr->rt_pinned = rq_curr->nr_cpus_allowed < 2;
+			} else if (donor && rt_task(donor) && !rt_handoff) {
+				struct task_struct *rq_curr =
+					rcu_dereference_raw(rq->curr);
+
+				curr->rt_pinned = rq_curr &&
+						  rq_curr->nr_cpus_allowed < 2;
 			}
 		}
 
