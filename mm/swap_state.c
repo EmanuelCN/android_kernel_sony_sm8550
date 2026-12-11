@@ -460,7 +460,7 @@ static struct folio *__swap_cache_alloc(struct swap_cluster_info *ci,
 		if (order)
 			trace_android_vh_alloc_swap_folio_gfp(vmf->vma, &gfp);
 		address = round_down(vmf->address, PAGE_SIZE << order);
-		folio = vma_alloc_folio(gfp, order, vmf->vma, address, order > 0);
+		folio = vma_alloc_folio(gfp, order, vmf->vma, address);
 	}
 	if (unlikely(!folio))
 		return ERR_PTR(-ENOMEM);

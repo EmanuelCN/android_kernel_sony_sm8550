@@ -1740,7 +1740,7 @@ static void do_migrate_range(unsigned long start_pfn, unsigned long end_pfn)
 			folio_isolate_hugetlb(folio, &source);
 			continue;
 		} else if (PageTransHuge(page))
-			pfn = page_to_pfn(head) + thp_nr_pages(page) - 1;
+			pfn = page_to_pfn(head) + folio_nr_pages(folio) - 1;
 
 		/*
 		 * HWPoison pages have elevated reference counts so the migration would
