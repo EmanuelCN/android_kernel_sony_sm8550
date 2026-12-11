@@ -1769,9 +1769,6 @@ static int zs_page_migrate(struct page *newpage, struct page *page,
 	unsigned long old_obj, new_obj;
 	unsigned int obj_idx;
 
-	if (mode == MIGRATE_SYNC_NO_COPY)
-		return -EINVAL;
-
 	/*
 	 * TODO: nothing prevents a zspage from getting destroyed while
 	 * it is isolated for migration, as the page lock is temporarily

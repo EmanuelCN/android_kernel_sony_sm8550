@@ -618,7 +618,7 @@ static void smaps_account(struct mem_size_stats *mss, struct page *page,
 		return;
 	}
 	for (i = 0; i < nr; i++, page++) {
-		int mapcount = page_mapcount(page);
+		int mapcount = folio_precise_page_mapcount(page_folio(page), page);
 		unsigned long pss = PAGE_SIZE << PSS_SHIFT;
 		if (mapcount >= 2)
 			pss /= mapcount;
@@ -886,7 +886,7 @@ static int smaps_hugetlb_range(pte_t *pte, unsigned long hmask,
 			page = softleaf_to_page(entry);
 	}
 	if (page) {
-		if (page_mapcount(page) >= 2 || hugetlb_pmd_shared(pte))
+		if (folio_precise_page_mapcount(page_folio(page), page) >= 2 || hugetlb_pmd_shared(pte))
 			mss->shared_hugetlb += huge_page_size(hstate_vma(vma));
 		else
 			mss->private_hugetlb += huge_page_size(hstate_vma(vma));
@@ -1030,8 +1030,8 @@ static int show_smap(struct seq_file *m, void *v)
 	__show_smap(m, &mss, false);
 
 	seq_printf(m, "THPeligible:    %8u\n",
-		   !!thp_vma_allowable_orders(vma, vma->vm_flags,
-			   TVA_SMAPS | TVA_ENFORCE_SYSFS, THP_ORDERS_ALL));
+		   !!thp_vma_allowable_orders(vma, vma->vm_flags, TVA_SMAPS,
+					      THP_ORDERS_ALL));
 
 	if (arch_pkeys_enabled())
 		seq_printf(m, "ProtectionKey:  %8u\n", vma_pkey(vma));
@@ -1624,7 +1624,7 @@ static pagemap_entry_t pte_to_pagemap_entry(struct pagemapread *pm,
 
 	if (page && !PageAnon(page))
 		flags |= PM_FILE;
-	if (page && (flags & PM_PRESENT) && page_mapcount(page) == 1)
+	if (page && (flags & PM_PRESENT) && folio_precise_page_mapcount(page_folio(page), page) == 1)
 		flags |= PM_MMAP_EXCLUSIVE;
 
 out:
@@ -1691,7 +1691,7 @@ populate_pagemap:
 		pagemap_entry_t pme;
 
 		if (page && (flags & PM_PRESENT) &&
-		    page_mapcount(page + idx) == 1)
+		    folio_precise_page_mapcount(page_folio(page), page + idx) == 1)
 			cur_flags |= PM_MMAP_EXCLUSIVE;
 
 		pme = make_pme(frame, cur_flags);
@@ -1773,7 +1773,7 @@ static int pagemap_hugetlb_range(pte_t *ptep, unsigned long hmask,
 		if (!PageAnon(page))
 			flags |= PM_FILE;
 
-		if (page_mapcount(page) == 1)
+		if (folio_precise_page_mapcount(page_folio(page), page) == 1)
 			flags |= PM_MMAP_EXCLUSIVE;
 
 		if (huge_pte_uffd_wp(pte))
@@ -2061,7 +2061,7 @@ struct numa_maps_private {
 static void gather_stats(struct page *page, struct numa_maps *md, int pte_dirty,
 			unsigned long nr_pages)
 {
-	int count = page_mapcount(page);
+	int count = folio_precise_page_mapcount(page_folio(page), page);
 
 	md->pages += nr_pages;
 	if (pte_dirty || PageDirty(page))

@@ -69,11 +69,12 @@ static inline void flush_hugetlb_tlb_range(struct vm_area_struct *vma,
 	unsigned long stride = huge_page_size(hstate_vma(vma));
 
 	if (stride == PMD_SIZE)
-		__flush_tlb_range(vma, start, end, stride, false, 2);
+		__flush_tlb_range(vma, start, end, stride, 2, TLBF_NONE);
 	else if (stride == PUD_SIZE)
-		__flush_tlb_range(vma, start, end, stride, false, 1);
+		__flush_tlb_range(vma, start, end, stride, 1, TLBF_NONE);
 	else
-		__flush_tlb_range(vma, start, end, PAGE_SIZE, false, 0);
+		__flush_tlb_range(vma, start, end, PAGE_SIZE, TLBI_TTL_UNKNOWN,
+				  TLBF_NONE);
 }
 
 #endif /* __ASM_HUGETLB_H */

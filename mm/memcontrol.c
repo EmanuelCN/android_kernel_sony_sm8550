@@ -3852,57 +3852,6 @@ void folio_split_memcg_refs(struct folio *folio, unsigned old_order,
 	obj_cgroup_get_many(folio_objcg(folio), new_refs);
 }
 
-void folio_copy_memcg(struct folio *src)
-{
-	int i;
-	unsigned long flags;
-	int delta = 0;
-	int nr_pages = folio_nr_pages(src);
-	struct obj_cgroup *objcg = folio_objcg(src);
-	struct mem_cgroup *memcg;
-
-	if (folio_can_split(src))
-		return;
-
-	if (WARN_ON_ONCE(!src->_dst_pp))
-		return;
-
-	if (mem_cgroup_disabled())
-		return;
-
-	if (WARN_ON_ONCE(!objcg))
-		return;
-
-	VM_WARN_ON_ONCE_FOLIO(!folio_test_large(src), src);
-	VM_WARN_ON_ONCE_FOLIO(folio_ref_count(src), src);
-
-	for (i = 0; i < nr_pages; i++) {
-		struct page *dst = folio_dst_page(src, i);
-
-		if (!dst)
-			continue;
-
-		commit_charge(page_folio(dst), objcg);
-		delta++;
-	}
-
-	rcu_read_lock();
-	memcg = obj_cgroup_memcg(objcg);
-	if (!obj_cgroup_is_root(objcg)) {
-		page_counter_charge(&memcg->memory, delta);
-		if (do_memsw_account())
-			page_counter_charge(&memcg->memsw, delta);
-	}
-
-	obj_cgroup_get_many(objcg, delta);
-
-	local_irq_save(flags);
-	memcg1_charge_statistics(memcg, delta);
-	memcg1_check_events(memcg, folio_nid(src));
-	local_irq_restore(flags);
-	rcu_read_unlock();
-}
-
 static void memcg_online_kmem(struct mem_cgroup *memcg)
 {
 	if (mem_cgroup_kmem_disabled())
