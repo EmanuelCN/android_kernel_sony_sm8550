@@ -273,8 +273,6 @@ bool truncate_inode_partial_folio(struct folio *folio, loff_t start, loff_t end)
 	err = try_folio_split_or_unmap(folio);
 	if (!err)
 		return true;
-	if (err > 0)
-		return false;
 	if (folio_test_dirty(folio))
 		return false;
 	truncate_inode_folio(folio->mapping, folio);

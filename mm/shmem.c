@@ -730,7 +730,7 @@ next:
 		folio_put(folio);
 
 		/* If split failed move the inode on the list back to shrinklist */
-		if (ret < 0)
+		if (ret)
 			goto move_back;
 
 		split++;

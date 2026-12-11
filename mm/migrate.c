@@ -323,18 +323,6 @@ static bool remove_migration_pte(struct folio *dst,
 		}
 		page = folio_page(dst, idx);
 
-		if (src == dst) {
-			if (can_discard_src(page)) {
-				VM_WARN_ON_ONCE_FOLIO(!folio_test_anon(src), src);
-
-				pte_clear_not_present_full(pvmw.vma->vm_mm, pvmw.address,
-							   pvmw.pte, false);
-				dec_mm_counter(pvmw.vma->vm_mm, MM_ANONPAGES);
-				continue;
-			}
-			page = folio_dst_page(src, idx);
-		}
-
 		folio = page_folio(page);
 
 #ifdef CONFIG_ARCH_HAS_PMD_SOFTLEAVES
@@ -1607,8 +1595,7 @@ out:
 	return rc;
 }
 
-static inline int try_split_folio(struct folio *folio, struct list_head *split_folios,
-				  int reason)
+static inline int try_split_folio(struct folio *folio, struct list_head *split_folios)
 {
 	int rc;
 	bool bypass = false;
@@ -1616,25 +1603,6 @@ static inline int try_split_folio(struct folio *folio, struct list_head *split_f
 	trace_android_vh_mm_try_split_folio_bypass(folio, &bypass);
 	if (bypass)
 		return -EBUSY;
-
-	if (!folio_can_split(folio)) {
-		LIST_HEAD(head);
-
-		if (reason != MR_CONTIG_RANGE)
-			return -EBUSY;
-
-		folio_lock(folio);
-		rc = split_folio_to_list(folio, &head);
-		folio_unlock(folio);
-
-		if (rc > 0) {
-			putback_movable_pages(&head);
-			return 0;
-		}
-
-		VM_WARN_ON_ONCE_FOLIO(!rc, folio);
-		return rc;
-	}
 
 	folio_lock(folio);
 	rc = split_folio_to_list(folio, split_folios);
@@ -1834,7 +1802,7 @@ static int migrate_pages_batch(struct list_head *from,
 			if (nr_pages > 2 &&
 			   !list_empty(&folio->_deferred_list) &&
 			   folio_test_partially_mapped(folio)) {
-				if (!try_split_folio(folio, split_folios, mode)) {
+				if (!try_split_folio(folio, split_folios)) {
 					nr_failed++;
 					stats->nr_thp_failed += is_thp;
 					stats->nr_thp_split += is_thp;
@@ -1855,7 +1823,7 @@ static int migrate_pages_batch(struct list_head *from,
 			if (!thp_migration_supported() && is_thp) {
 				nr_failed++;
 				stats->nr_thp_failed++;
-				if (!try_split_folio(folio, split_folios, reason)) {
+				if (!try_split_folio(folio, split_folios)) {
 					stats->nr_thp_split++;
 					stats->nr_split++;
 					continue;
@@ -1887,7 +1855,7 @@ static int migrate_pages_batch(struct list_head *from,
 				stats->nr_thp_failed += is_thp;
 				/* Large folio NUMA faulting doesn't split to retry. */
 				if (is_large && !nosplit) {
-					int ret = try_split_folio(folio, split_folios, reason);
+					int ret = try_split_folio(folio, split_folios);
 
 					if (!ret) {
 						stats->nr_thp_split += is_thp;

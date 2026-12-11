@@ -432,7 +432,7 @@ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
 			err = split_folio(folio);
 			folio_unlock(folio);
 			folio_put(folio);
-			if (err >= 0)
+			if (!err)
 				goto regular_folio;
 			return 0;
 		}
@@ -544,7 +544,7 @@ restart:
 				if (!start_pte)
 					break;
 				arch_enter_lazy_mmu_mode();
-				if (err >= 0)
+				if (!err)
 					nr = 0;
 				continue;
 			}
@@ -787,7 +787,7 @@ static int madvise_free_pte_range(pmd_t *pmd, unsigned long addr,
 				if (!start_pte)
 					break;
 				arch_enter_lazy_mmu_mode();
-				if (err >= 0)
+				if (!err)
 					nr = 0;
 				continue;
 			}
