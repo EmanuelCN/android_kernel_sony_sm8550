@@ -21,6 +21,7 @@
 #include <linux/percpu_counter.h>
 #include <linux/android_kabi.h>
 #include <linux/types.h>
+#include <linux/futex_types.h>
 #include <linux/bitmap.h>
 
 #include <asm/mmu.h>
@@ -33,6 +34,7 @@
 #define INIT_PASID	0
 
 struct address_space;
+struct futex_private_hash;
 struct mem_cgroup;
 
 /*
@@ -1311,6 +1313,7 @@ struct mm_struct {
 		 * mmap_lock.
 		 */
 		seqcount_t mm_lock_seq;
+		struct futex_mm_data	futex;
 
 		unsigned long hiwater_rss; /* High-watermark of RSS usage */
 		unsigned long hiwater_vm;  /* High-water virtual memory usage */
