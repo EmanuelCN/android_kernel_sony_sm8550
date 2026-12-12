@@ -47,6 +47,7 @@ static u64 cpu_ramp_up_lat_cntpct __read_mostly = 500 * NSEC_PER_USEC;
  * CNTPCT_EL0 arithmetic helpers to avoid overflowing a u64 when converting
  * between ticks and nanoseconds. This avoids needing mult_frac() in a hot path.
  */
+static u64 cpu_max_htd_age __read_mostly;
 static u64 cntpct_mult __read_mostly;
 static u64 cntpct_div __read_mostly;
 
@@ -70,6 +71,7 @@ static void calc_cntpct_arith(void)
 	 */
 	cntpct_mult = NSEC_PER_SEC;
 	cntpct_div = arch_timer_get_rate();
+	cpu_max_htd_age = DIV_ROUND_UP_ULL(2 * cntpct_div, HZ);
 	for (cd = 10; cd > 1; cd--) {
 		while (!(cntpct_mult % cd) && !(cntpct_div % cd)) {
 			cntpct_div /= cd;
@@ -155,6 +157,7 @@ struct throt_data {
 	unsigned int idle_cpus;
 	unsigned int nr_domain_cpus;
 	u64 last_htd_cntpct;
+	u64 last_htd_end;
 	struct fie_rate_info rate;
 };
 
@@ -635,7 +638,7 @@ static void update_cpu_hw_throttle(void)
 	if (htd->start && htd->start < pmu->throttle_after)
 		ramp_ticks = pmu->throttle_after - htd->start;
 	if (htd->const_cyc < cpu_min_sample_cntpct + ramp_ticks)
-		goto reset_stats;
+		goto no_sample;
 
 	/* Calculate the measured frequency */
 	max_freq = per_cpu(cpu_max_freq, cpu);
@@ -679,11 +682,11 @@ static void update_cpu_hw_throttle(void)
 		 * the scheduler that this CPU domain is throttled.
 		 */
 		if (htd->start < rate_info.set_time + cpu_ramp_up_lat_cntpct)
-			goto reset_stats;
+			goto no_sample;
 	} else {
 		/* Reject sample windows older than the last rate switch */
 		if (ramp_ticks || htd->start < rate_info.set_time)
-			goto reset_stats;
+			goto no_sample;
 
 		/*
 		 * Notify that the requested rate is now "latched"; i.e., that
@@ -703,10 +706,20 @@ static void update_cpu_hw_throttle(void)
 	raw_spin_lock(&t->throt_lock);
 	if (htd->start > t->last_htd_cntpct) {
 		t->last_htd_cntpct = htd->start;
+		t->last_htd_end = htd->end;
 		update_thermal_pressure(t, CPU_HW_THROTTLE, freq);
 	}
 	raw_spin_unlock(&t->throt_lock);
+	goto reset_stats;
 
+no_sample:
+	/* Siblings may alternate short bursts without idling together. */
+	if (READ_ONCE(t->cap[CPU_HW_THROTTLE]) != UINT_MAX) {
+		raw_spin_lock(&t->throt_lock);
+		if (__arch_counter_get_cntpct() - t->last_htd_end >= cpu_max_htd_age)
+			update_thermal_pressure(t, CPU_HW_THROTTLE, UINT_MAX);
+		raw_spin_unlock(&t->throt_lock);
+	}
 reset_stats:
 	reset_htd_data(htd);
 }
