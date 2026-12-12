@@ -201,6 +201,7 @@ static noinstr void enter_s2idle_proper(struct cpuidle_driver *drv,
 
 	time_start = ns_to_ktime(local_clock_noinstr());
 
+	fie_cpu_idle(true);
 	tick_freeze();
 	/*
 	 * The state used here cannot be a "coupled" one, because the "coupled"
@@ -222,6 +223,7 @@ static noinstr void enter_s2idle_proper(struct cpuidle_driver *drv,
 	}
 	tick_unfreeze();
 	start_critical_timings();
+	fie_cpu_idle(false);
 
 	time_end = ns_to_ktime(local_clock_noinstr());
 
