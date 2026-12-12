@@ -76,7 +76,11 @@ struct qcom_cpufreq_data {
 	int hw_clk_domain;
 	int throttle_irq;
 	char irq_name[15];
-	bool cancel_throttle;
+	enum {
+		LMH_DISABLED,
+		LMH_IRQ,
+		LMH_POLLING,
+	} throttle_state;
 	struct delayed_work throttle_work;
 	struct cpufreq_policy *policy;
 	unsigned long last_non_boost_freq;
@@ -520,7 +524,7 @@ static void qcom_lmh_dcvs_notify(struct qcom_cpufreq_data *data)
 	 * polling or h/w interrupt
 	 */
 	mutex_lock(&data->throttle_lock);
-	if (data->cancel_throttle)
+	if (data->throttle_state != LMH_POLLING)
 		goto out;
 
 	/*
@@ -531,6 +535,7 @@ static void qcom_lmh_dcvs_notify(struct qcom_cpufreq_data *data)
 	if (throttled_freq >= requested_freq) {
 		thermal_pressure = policy->cpuinfo.max_freq;
 
+		data->throttle_state = LMH_IRQ;
 		enable_irq(data->throttle_irq);
 		trace_dcvsh_throttle(cpu, 0);
 	} else {
@@ -573,15 +578,21 @@ static irqreturn_t qcom_lmh_dcvs_handle_irq(int irq, void *data)
 	struct qcom_cpufreq_data *c_data = data;
 	struct cpufreq_policy *policy = c_data->policy;
 
-	/* Disable interrupt and enable polling */
-	disable_irq_nosync(c_data->throttle_irq);
-	trace_dcvsh_throttle(cpumask_first(policy->cpus), 1);
-	schedule_delayed_work(&c_data->throttle_work, 0);
+	mutex_lock(&c_data->throttle_lock);
+	if (c_data->throttle_state != LMH_IRQ)
+		goto out;
+
+	disable_irq_nosync(irq);
+	c_data->throttle_state = LMH_POLLING;
+	trace_dcvsh_throttle(cpumask_first(policy->related_cpus), 1);
 
 	if (c_data->soc_data->reg_intr_clr)
 		writel_relaxed(GT_IRQ_STATUS,
 			       c_data->base + c_data->soc_data->reg_intr_clr);
 
+	schedule_delayed_work(&c_data->throttle_work, 0);
+out:
+	mutex_unlock(&c_data->throttle_lock);
 	return IRQ_HANDLED;
 }
 
@@ -653,8 +664,6 @@ static int qcom_cpufreq_hw_lmh_init(struct cpufreq_policy *policy, int index,
 	if (data->throttle_irq < 0)
 		return data->throttle_irq;
 
-	data->cancel_throttle = false;
-
 	mutex_init(&data->throttle_lock);
 	INIT_DELAYED_WORK(&data->throttle_work, qcom_lmh_dcvs_poll);
 
@@ -691,10 +700,6 @@ static int qcom_cpufreq_hw_cpu_online(struct cpufreq_policy *policy)
 	if (data->throttle_irq <= 0)
 		return 0;
 
-	mutex_lock(&data->throttle_lock);
-	data->cancel_throttle = false;
-	mutex_unlock(&data->throttle_lock);
-
 	ret = irq_set_affinity_and_hint(data->throttle_irq, policy->cpus);
 	if (ret)
 		dev_err(&pdev->dev, "Failed to set CPU affinity of %s[%d]\n",
@@ -713,12 +718,15 @@ static int qcom_cpufreq_hw_cpu_offline(struct cpufreq_policy *policy)
 		return 0;
 
 	mutex_lock(&data->throttle_lock);
-	data->cancel_throttle = true;
+	/* Polling already owns the disable balanced by the next ->ready(). */
+	if (data->throttle_state == LMH_IRQ)
+		disable_irq_nosync(data->throttle_irq);
+	data->throttle_state = LMH_DISABLED;
 	mutex_unlock(&data->throttle_lock);
 
+	synchronize_irq(data->throttle_irq);
 	cancel_delayed_work_sync(&data->throttle_work);
 	irq_set_affinity_and_hint(data->throttle_irq, NULL);
-	disable_irq_nosync(data->throttle_irq);
 
 	if (!fie_cpufreq_pressure(cpumask_first(policy->related_cpus), U32_MAX))
 		arch_update_hw_pressure(policy->related_cpus, U32_MAX);
@@ -890,8 +898,12 @@ static void qcom_cpufreq_ready(struct cpufreq_policy *policy)
 			    data->last_non_boost_freq);
 	fie_rate_set(cpumask_first(policy->related_cpus), policy->cur);
 
-	if (data->throttle_irq >= 0)
+	if (data->throttle_irq >= 0) {
+		mutex_lock(&data->throttle_lock);
+		data->throttle_state = LMH_IRQ;
 		enable_irq(data->throttle_irq);
+		mutex_unlock(&data->throttle_lock);
+	}
 }
 
 static struct freq_attr *qcom_cpufreq_hw_attr[] = {
