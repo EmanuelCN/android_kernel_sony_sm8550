@@ -444,7 +444,7 @@ void fie_cpu_idle(bool idle)
 	rcu_read_unlock();
 }
 
-static int fie_reset_cpu(unsigned int cpu)
+static int fie_reset_cpu(unsigned int cpu, bool offline)
 {
 	struct fie_cpu *sample;
 	unsigned long flags;
@@ -460,7 +460,7 @@ static int fie_reset_cpu(unsigned int cpu)
 		sample->stale = false;
 		WRITE_ONCE(sample->freq_khz, 0);
 		raw_spin_unlock(&sample->lock);
-		fie_set_idle(sample->domain, cpu, false);
+		fie_set_idle(sample->domain, cpu, offline);
 		local_irq_restore(flags);
 	}
 	rcu_read_unlock();
@@ -468,12 +468,22 @@ static int fie_reset_cpu(unsigned int cpu)
 	return 0;
 }
 
+static int fie_online_cpu(unsigned int cpu)
+{
+	return fie_reset_cpu(cpu, false);
+}
+
+static int fie_offline_cpu(unsigned int cpu)
+{
+	return fie_reset_cpu(cpu, true);
+}
+
 static int __init fie_init(void)
 {
 	int ret;
 
 	ret = cpuhp_setup_state_nocalls(CPUHP_AP_ONLINE_DYN, "sched/fie:online",
-				       fie_reset_cpu, fie_reset_cpu);
+				       fie_online_cpu, fie_offline_cpu);
 	if (ret < 0)
 		return ret;
 
