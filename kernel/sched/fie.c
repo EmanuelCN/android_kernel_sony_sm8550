@@ -45,10 +45,15 @@ struct fie_domain {
 	unsigned int max_freq;
 	unsigned int nominal_freq;
 	unsigned int rate;
+	unsigned int ramp_rate;
+	unsigned int prev_ramp_rate;
 	unsigned int measured_cap;
 	unsigned int cpufreq_cap;
 	u64 rate_since;
+	u64 ramp_start;
 	u64 last_measurement;
+	/* Lowest vote per CPU's sampling window, protected by pressure_lock. */
+	unsigned int min_rate[];
 };
 
 static DEFINE_MUTEX(fie_domains_lock);
@@ -71,7 +76,7 @@ void fie_init_cpu_domain(const struct cpumask *cpus, unsigned int max_freq,
 		if (rcu_access_pointer(per_cpu(fie_cpu_data, cpu)))
 			goto unlock;
 
-	domain = kzalloc(sizeof(*domain), GFP_KERNEL);
+	domain = kzalloc(struct_size(domain, min_rate, nr_cpu_ids), GFP_KERNEL);
 	if (!domain)
 		goto unlock;
 
@@ -288,6 +293,43 @@ bool fie_cpufreq_pressure(unsigned int cpu, unsigned int cap)
 }
 EXPORT_SYMBOL_GPL(fie_cpufreq_pressure);
 
+/* Called under pressure_lock when the non-boost target changes. */
+static void fie_update_rate(struct fie_domain *domain, unsigned int freq)
+{
+	u64 now = arch_timer_read_counter();
+	int cpu;
+
+	/*
+	 * Keep the lowest vote in this ramp interval and the preceding
+	 * one. This covers overlapping ramps at a tick boundary without
+	 * carrying a low vote forward indefinitely.
+	 */
+	if (now - domain->ramp_start >= fie_ramp_time) {
+		if (now - domain->rate_since < fie_ramp_time)
+			domain->prev_ramp_rate = domain->ramp_rate;
+		else
+			domain->prev_ramp_rate = domain->rate;
+		domain->ramp_start = now;
+		domain->ramp_rate = freq;
+	} else {
+		domain->ramp_rate = min(domain->ramp_rate, freq);
+	}
+
+	/*
+	 * Siblings have independent measurement windows. Keep the lowest
+	 * vote each could have seen, including intermediate downscales
+	 * between ticks.
+	 */
+	if (freq < domain->rate) {
+		for_each_cpu(cpu, &domain->cpus)
+			domain->min_rate[cpu] = min(domain->min_rate[cpu], freq);
+	}
+	domain->rate = freq;
+	domain->rate_since = now;
+	if (!freq)
+		fie_set_cap(domain, &domain->measured_cap, UINT_MAX);
+}
+
 void fie_rate_set(unsigned int cpu, unsigned int freq)
 {
 	struct fie_cpu *sample;
@@ -299,12 +341,9 @@ void fie_rate_set(unsigned int cpu, unsigned int freq)
 	if (sample) {
 		domain = sample->domain;
 		raw_spin_lock_irqsave(&domain->pressure_lock, flags);
-		if (domain->rate != freq) {
-			domain->rate = freq;
-			domain->rate_since = arch_timer_read_counter();
-			if (!freq)
-				fie_set_cap(domain, &domain->measured_cap, UINT_MAX);
-		}
+		freq = min(freq, domain->nominal_freq);
+		if (domain->rate != freq)
+			fie_update_rate(domain, freq);
 		raw_spin_unlock_irqrestore(&domain->pressure_lock, flags);
 	}
 	rcu_read_unlock();
@@ -316,11 +355,12 @@ void fie_tick(void)
 	struct fie_cpu *sample;
 	struct fie_domain *domain;
 	unsigned int freq, rate;
-	u64 start, end;
+	int cpu = smp_processor_id();
+	u64 start, end, ramp_end;
 
 	rcu_read_lock();
 	sample = rcu_dereference(*this_cpu_ptr(&fie_cpu_data));
-	if (!sample || !cpu_active(smp_processor_id()))
+	if (!sample || !cpu_active(cpu))
 		goto unlock_rcu;
 
 	raw_spin_lock(&sample->lock);
@@ -336,15 +376,26 @@ void fie_tick(void)
 
 	domain = sample->domain;
 	raw_spin_lock(&domain->pressure_lock);
-	rate = min(domain->rate, domain->nominal_freq);
-	if (!rate || start < domain->rate_since || end <= domain->last_measurement)
+	/*
+	 * A mixed window is evidence of throttling only below every request
+	 * that could have contributed to it. Comparing with the latest vote
+	 * alone would mistake a normal upshift for a hardware limit.
+	 */
+	ramp_end = domain->rate_since + fie_ramp_time;
+	rate = domain->rate;
+	if (start < ramp_end)
+		rate = min(rate, domain->min_rate[cpu]);
+
+	/* Carry an unfinished ramp across the tick boundary. */
+	domain->min_rate[cpu] = end < ramp_end ?
+				min(domain->prev_ramp_rate, domain->ramp_rate) : domain->rate;
+
+	if (!rate || end < domain->rate_since || end <= domain->last_measurement)
 		goto unlock_pressure;
 
-	/* Ignore short transitions and frequencies within about 5% of target. */
+	/* Ignore frequencies within about 5% of target. */
 	if ((u64)freq * 1078 >= (u64)rate * 1024)
 		freq = UINT_MAX;
-	else if (start - domain->rate_since < fie_ramp_time)
-		goto unlock_pressure;
 
 	domain->last_measurement = end;
 	fie_set_cap(domain, &domain->measured_cap, freq);
@@ -369,6 +420,7 @@ static void fie_set_idle(struct fie_domain *domain, int cpu, bool idle)
 		fie_set_cap(domain, &domain->measured_cap, UINT_MAX);
 	} else {
 		cpumask_clear_cpu(cpu, &domain->idle_cpus);
+		domain->min_rate[cpu] = domain->rate;
 	}
 unlock:
 	raw_spin_unlock(&domain->pressure_lock);
