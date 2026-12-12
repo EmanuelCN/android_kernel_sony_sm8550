@@ -893,10 +893,15 @@ static int qcom_cpufreq_hw_cpu_exit(struct cpufreq_policy *policy)
 static void qcom_cpufreq_ready(struct cpufreq_policy *policy)
 {
 	struct qcom_cpufreq_data *data = policy->driver_data;
+	unsigned int freq;
 
 	fie_init_cpu_domain(policy->related_cpus, policy->cpuinfo.max_freq,
 			    data->last_non_boost_freq);
-	fie_rate_set(cpumask_first(policy->related_cpus), policy->cur);
+
+	/* ->get() can seed policy->cur with the LMh-limited frequency. */
+	freq = qcom_cpufreq_get_freq(policy);
+	if (freq <= policy->cpuinfo.max_freq)
+		fie_rate_set(cpumask_first(policy->related_cpus), freq);
 
 	if (data->throttle_irq >= 0) {
 		mutex_lock(&data->throttle_lock);
