@@ -18,6 +18,7 @@ struct fie_rate_info {
 };
 
 #ifdef CONFIG_ARM64
+void fie_cpu_idle(bool idle);
 bool fie_cpu_enabled(void);
 unsigned int fie_get_cpu_freq(unsigned int cpu, unsigned int max_age_ms);
 void fie_cpufreq_ready(bool ready);
@@ -26,6 +27,7 @@ void fie_init_cpu_domain(const struct cpumask *cpus, unsigned int max_freq);
 bool fie_cpufreq_pressure(unsigned int cpu, unsigned int cap);
 void fie_rate_set(int cpu, unsigned int freq);
 #else
+static inline void fie_cpu_idle(bool idle) { }
 static inline bool fie_cpu_enabled(void) { return false; }
 static inline unsigned int fie_get_cpu_freq(unsigned int cpu, unsigned int max_age_ms)
 {

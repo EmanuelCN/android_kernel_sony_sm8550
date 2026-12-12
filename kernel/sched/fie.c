@@ -881,8 +881,9 @@ static void fie_tick_entry(void *data, struct rq *rq)
 		update_cpu_hw_throttle();
 }
 
-static void fie_cpu_idle(int cpu, bool idle)
+void fie_cpu_idle(bool idle)
 {
+	int cpu = raw_smp_processor_id();
 	struct cpu_pmu *pmu = &per_cpu(cpu_pmu_evs, cpu);
 	struct sfd_data *sfd = &pmu->sfd;
 	struct htd_data *htd = &pmu->htd;
@@ -928,13 +929,13 @@ static void fie_cpu_idle(int cpu, bool idle)
 static void fie_idle_enter(void *data, int *state,
 			   struct cpuidle_device *dev)
 {
-	fie_cpu_idle(raw_smp_processor_id(), true);
+	fie_cpu_idle(true);
 }
 
 static void fie_idle_exit(void *data, int state,
 			  struct cpuidle_device *dev)
 {
-	fie_cpu_idle(raw_smp_processor_id(), false);
+	fie_cpu_idle(false);
 }
 
 static void fie_tick(void)
