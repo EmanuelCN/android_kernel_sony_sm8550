@@ -497,7 +497,7 @@ static int tz_handler(struct devfreq *devfreq, unsigned int event, void *data)
 	int result;
 	struct device_node *node = devfreq->dev.parent->of_node;
 
-	if (event == DEVFREQ_GOV_START &&
+	if ((event == DEVFREQ_GOV_START || event == DEVFREQ_GOV_STOP) &&
 	    !of_device_is_compatible(node, "qcom,kgsl-3d0"))
 		return -EINVAL;
 

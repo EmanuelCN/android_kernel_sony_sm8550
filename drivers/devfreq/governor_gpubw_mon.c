@@ -283,7 +283,7 @@ static int devfreq_gpubw_event_handler(struct devfreq *devfreq,
 	int result = 0;
 	unsigned long freq;
 
-	if (event == DEVFREQ_GOV_START &&
+	if ((event == DEVFREQ_GOV_START || event == DEVFREQ_GOV_STOP) &&
 	    strcmp(dev_name(devfreq->dev.parent), "kgsl-busmon"))
 		return -EINVAL;
 
