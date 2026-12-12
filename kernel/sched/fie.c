@@ -61,6 +61,7 @@ static DEFINE_PER_CPU(struct fie_cpu __rcu *, fie_cpu_data);
 static unsigned long fie_timer_rate __read_mostly;
 static u64 fie_min_sample __read_mostly;
 static u64 fie_ramp_time __read_mostly;
+static u64 fie_max_throttle_age __read_mostly;
 
 void fie_init_cpu_domain(const struct cpumask *cpus, unsigned int max_freq,
 			 unsigned int nominal_freq)
@@ -265,7 +266,7 @@ static void fie_set_cap(struct fie_domain *domain, unsigned int *source,
 {
 	unsigned int prev = min(domain->measured_cap, domain->cpufreq_cap);
 
-	*source = cap;
+	WRITE_ONCE(*source, cap);
 	cap = min(domain->measured_cap, domain->cpufreq_cap);
 	if (prev != cap)
 		arch_update_hw_pressure(&domain->cpus, cap);
@@ -371,10 +372,10 @@ void fie_tick(void)
 	sample->throttle_window = (struct fie_sample){ };
 	raw_spin_unlock(&sample->lock);
 
-	if (!freq)
+	domain = sample->domain;
+	if (!freq && READ_ONCE(domain->measured_cap) == UINT_MAX)
 		goto unlock_rcu;
 
-	domain = sample->domain;
 	raw_spin_lock(&domain->pressure_lock);
 	/*
 	 * A mixed window is evidence of throttling only below every request
@@ -390,7 +391,17 @@ void fie_tick(void)
 	domain->min_rate[cpu] = end < ramp_end ?
 				min(domain->prev_ramp_rate, domain->ramp_rate) : domain->rate;
 
-	if (!rate || end < domain->rate_since || end <= domain->last_measurement)
+	if (!freq || !rate || end < domain->rate_since) {
+		/*
+		 * Siblings can alternate short wakeups without ever idling
+		 * together. After two ticks without a valid measurement,
+		 * retire only the unconfirmed AMU cap.
+		 */
+		if (arch_timer_read_counter() - domain->last_measurement >= fie_max_throttle_age)
+			fie_set_cap(domain, &domain->measured_cap, UINT_MAX);
+		goto unlock_pressure;
+	}
+	if (end <= domain->last_measurement)
 		goto unlock_pressure;
 
 	/* Ignore frequencies within about 5% of target. */
@@ -543,6 +554,7 @@ static int __init fie_init(void)
 	/* Match the B branch's 3 us minimum sample window. */
 	fie_min_sample = DIV_ROUND_UP(fie_timer_rate * 3, USEC_PER_SEC);
 	fie_ramp_time = DIV_ROUND_UP(fie_timer_rate * 500, USEC_PER_SEC);
+	fie_max_throttle_age = DIV_ROUND_UP(2 * fie_timer_rate, HZ);
 
 	return 0;
 }
