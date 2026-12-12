@@ -7492,7 +7492,6 @@ static int msm_aer_get_device_error_info(struct pci_dev *dev,
 	int type = pci_pcie_type(dev);
 	int aer = dev->aer_cap;
 	int temp;
-	u32 l1ss_cap_id_offset;
 
 	/* Must reset in this function */
 	info->status = 0;
@@ -7502,8 +7501,7 @@ static int msm_aer_get_device_error_info(struct pci_dev *dev,
 	if (!aer)
 		return 0;
 
-	l1ss_cap_id_offset = pci_find_ext_capability(dev, PCI_EXT_CAP_ID_L1SS);
-	if (!l1ss_cap_id_offset) {
+	if (!dev->l1ss) {
 		PCIE_DBG(info->rdev,
 			"PCIe: RC%d: Could not read l1ss cap reg offset\n",
 			info->rdev->rc_idx);
@@ -7516,7 +7514,7 @@ static int msm_aer_get_device_error_info(struct pci_dev *dev,
 		pci_read_config_dword(dev, aer + PCI_ERR_COR_MASK,
 			&info->mask);
 
-		pci_read_config_dword(dev, l1ss_cap_id_offset + PCI_L1SS_CTL1,
+		pci_read_config_dword(dev, dev->l1ss + PCI_L1SS_CTL1,
 			&info->l1ss_ctl1);
 		pcie_capability_read_word(dev, PCI_EXP_LNKSTA,
 			&info->lnksta);
@@ -7534,7 +7532,7 @@ static int msm_aer_get_device_error_info(struct pci_dev *dev,
 		pci_read_config_dword(dev, aer + PCI_ERR_UNCOR_MASK,
 			&info->mask);
 
-		pci_read_config_dword(dev, l1ss_cap_id_offset + PCI_L1SS_CTL1,
+		pci_read_config_dword(dev, dev->l1ss + PCI_L1SS_CTL1,
 			&info->l1ss_ctl1);
 		pcie_capability_read_word(dev, PCI_EXP_LNKSTA,
 			&info->lnksta);
@@ -8053,13 +8051,11 @@ static int msm_pcie_check_l1ss_support(struct pci_dev *pdev, void *dev)
 {
 	struct msm_pcie_dev_t *pcie_dev = (struct msm_pcie_dev_t *)dev;
 	u32 val;
-	u32 l1ss_cap_id_offset, l1ss_cap_offset, l1ss_ctl1_offset;
 
 	if (!pcie_dev->l1ss_supported)
 		return -ENXIO;
 
-	l1ss_cap_id_offset = pci_find_ext_capability(pdev, PCI_EXT_CAP_ID_L1SS);
-	if (!l1ss_cap_id_offset) {
+	if (!pdev->l1ss) {
 		PCIE_DBG(pcie_dev,
 			"PCIe: RC%d: PCI device %02x:%02x.%01x could not find L1ss capability register\n",
 			pcie_dev->rc_idx, pdev->bus->number,
@@ -8068,10 +8064,7 @@ static int msm_pcie_check_l1ss_support(struct pci_dev *pdev, void *dev)
 		return -ENXIO;
 	}
 
-	l1ss_cap_offset = l1ss_cap_id_offset + PCI_L1SS_CAP;
-	l1ss_ctl1_offset = l1ss_cap_id_offset + PCI_L1SS_CTL1;
-
-	pci_read_config_dword(pdev, l1ss_cap_offset, &val);
+	pci_read_config_dword(pdev, pdev->l1ss + PCI_L1SS_CAP, &val);
 	pcie_dev->l1_1_pcipm_supported &= !!(val & (PCI_L1SS_CAP_PCIPM_L1_1));
 	pcie_dev->l1_2_pcipm_supported &= !!(val & (PCI_L1SS_CAP_PCIPM_L1_2));
 	pcie_dev->l1_1_aspm_supported &= !!(val & (PCI_L1SS_CAP_ASPM_L1_1));
@@ -8263,15 +8256,14 @@ static void msm_pcie_config_l1ss(struct msm_pcie_dev_t *dev,
 				struct pci_dev *pdev, bool enable)
 {
 	u32 val, val2;
-	u32 l1ss_cap_id_offset, l1ss_ctl1_offset;
+	u32 l1ss_ctl1_offset;
 	u32 devctl2_offset = pdev->pcie_cap + PCI_EXP_DEVCTL2;
 
 	PCIE_DBG(dev, "PCIe: RC%d: PCI device %02x:%02x.%01x %s\n",
 		dev->rc_idx, pdev->bus->number, PCI_SLOT(pdev->devfn),
 		PCI_FUNC(pdev->devfn), enable ? "enable" : "disable");
 
-	l1ss_cap_id_offset = pci_find_ext_capability(pdev, PCI_EXT_CAP_ID_L1SS);
-	if (!l1ss_cap_id_offset) {
+	if (!pdev->l1ss) {
 		PCIE_DBG(dev,
 			"PCIe: RC%d: PCI device %02x:%02x.%01x could not find L1ss capability register\n",
 			dev->rc_idx, pdev->bus->number, PCI_SLOT(pdev->devfn),
@@ -8279,7 +8271,7 @@ static void msm_pcie_config_l1ss(struct msm_pcie_dev_t *dev,
 		return;
 	}
 
-	l1ss_ctl1_offset = l1ss_cap_id_offset + PCI_L1SS_CTL1;
+	l1ss_ctl1_offset = pdev->l1ss + PCI_L1SS_CTL1;
 
 	/* Enable the AUX Clock and the Core Clk to be synchronous for L1ss */
 	if (pci_is_root_bus(pdev->bus) && !dev->aux_clk_sync) {
@@ -8350,7 +8342,7 @@ static void msm_pcie_config_l1ss_disable_all(struct msm_pcie_dev_t *dev,
 static int msm_pcie_config_l1_2_threshold(struct pci_dev *pdev, void *dev)
 {
 	struct msm_pcie_dev_t *pcie_dev = (struct msm_pcie_dev_t *)dev;
-	u32 l1ss_cap_id_offset, l1ss_ctl1_offset;
+	u32 l1ss_ctl1_offset;
 	u32 l1_2_th_scale_shift = 29;
 	u32 l1_2_th_value_shift = 16;
 
@@ -8362,8 +8354,7 @@ static int msm_pcie_config_l1_2_threshold(struct pci_dev *pdev, void *dev)
 		pcie_dev->rc_idx, pdev->bus->number, PCI_SLOT(pdev->devfn),
 		PCI_FUNC(pdev->devfn));
 
-	l1ss_cap_id_offset = pci_find_ext_capability(pdev, PCI_EXT_CAP_ID_L1SS);
-	if (!l1ss_cap_id_offset) {
+	if (!pdev->l1ss) {
 		PCIE_DBG(pcie_dev,
 			"PCIe: RC%d: PCI device %02x:%02x.%01x could not find L1ss capability register\n",
 			pcie_dev->rc_idx, pdev->bus->number,
@@ -8371,7 +8362,7 @@ static int msm_pcie_config_l1_2_threshold(struct pci_dev *pdev, void *dev)
 		return 0;
 	}
 
-	l1ss_ctl1_offset = l1ss_cap_id_offset + PCI_L1SS_CTL1;
+	l1ss_ctl1_offset = pdev->l1ss + PCI_L1SS_CTL1;
 
 	msm_pcie_config_clear_set_dword(pdev, l1ss_ctl1_offset, 0,
 		(PCI_L1SS_CTL1_LTR_L12_TH_SCALE &
