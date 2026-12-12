@@ -700,12 +700,22 @@ static int qcom_cpufreq_hw_lmh_init(struct cpufreq_policy *policy, int index,
 	return 0;
 }
 
+static void qcom_cpufreq_seed_fie(struct cpufreq_policy *policy)
+{
+	/* ->get() may report the LMh limit instead of the requested rate. */
+	unsigned int freq = qcom_cpufreq_get_freq(policy);
+
+	if (freq && freq < CPUFREQ_TABLE_END)
+		fie_rate_set(policy->cpu, freq);
+}
+
 static int qcom_cpufreq_hw_cpu_online(struct cpufreq_policy *policy)
 {
 	struct qcom_cpufreq_data *data = policy->driver_data;
 	struct platform_device *pdev = cpufreq_get_driver_data();
 	int ret;
 
+	qcom_cpufreq_seed_fie(policy);
 	if (data->throttle_irq <= 0)
 		return 0;
 
@@ -721,6 +731,7 @@ static int qcom_cpufreq_hw_cpu_offline(struct cpufreq_policy *policy)
 {
 	struct qcom_cpufreq_data *data = policy->driver_data;
 
+	fie_rate_set(policy->cpu, 0);
 	if (data->throttle_irq <= 0)
 		return 0;
 
@@ -898,6 +909,7 @@ static int qcom_cpufreq_hw_cpu_init(struct cpufreq_policy *policy)
 			max_freq = policy->freq_table[i].frequency;
 	}
 	fie_init_cpu_domain(policy->cpus, max_freq);
+	qcom_cpufreq_seed_fie(policy);
 
 	return 0;
 error:
