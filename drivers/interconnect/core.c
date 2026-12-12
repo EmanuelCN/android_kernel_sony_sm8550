@@ -55,6 +55,7 @@ static int icc_summary_show(struct seq_file *s, void *data)
 		list_for_each_entry(n, &provider->nodes, node_list) {
 			struct icc_req *r;
 
+			mutex_lock(&icc_bw_lock);
 			icc_summary_show_one(s, n);
 			hlist_for_each_entry(r, &n->req_list, req_node) {
 				u32 avg_bw = 0, peak_bw = 0;
@@ -70,6 +71,7 @@ static int icc_summary_show(struct seq_file *s, void *data)
 				seq_printf(s, "  %-27s %12u %12u %12u\n",
 					   dev_name(r->dev), r->tag, avg_bw, peak_bw);
 			}
+			mutex_unlock(&icc_bw_lock);
 		}
 	}
 
@@ -115,8 +117,11 @@ static int icc_graph_show(struct seq_file *s, void *data)
 				   dev_name(provider->dev));
 
 		/* draw nodes */
-		list_for_each_entry(n, &provider->nodes, node_list)
+		list_for_each_entry(n, &provider->nodes, node_list) {
+			mutex_lock(&icc_bw_lock);
 			icc_graph_show_node(s, n);
+			mutex_unlock(&icc_bw_lock);
+		}
 
 		/* draw internal links */
 		list_for_each_entry(n, &provider->nodes, node_list)
@@ -647,12 +652,12 @@ void icc_set_tag(struct icc_path *path, u32 tag)
 	if (!path)
 		return;
 
-	mutex_lock(&icc_lock);
+	mutex_lock(&icc_bw_lock);
 
 	for (i = 0; i < path->num_nodes; i++)
 		path->reqs[i].tag = tag;
 
-	mutex_unlock(&icc_lock);
+	mutex_unlock(&icc_bw_lock);
 }
 EXPORT_SYMBOL_GPL(icc_set_tag);
 
