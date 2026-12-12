@@ -27,6 +27,7 @@ struct fie_cpu {
 	struct fie_sample window;
 	struct fie_sample throttle_window;
 	u64 last_count;
+	u64 throttle_after;
 	u64 window_start;
 	u64 window_end;
 	u64 freq_sample_end;
@@ -233,6 +234,7 @@ static void fie_sample_cpu(struct fie_cpu *sample, int cpu)
 			MIDR_PARTNUM(midr) == ARM_CPU_PART_CORTEX_A510;
 		sample->prev = fie_read_counters(sample->use_timer);
 		sample->last_count = arch_timer_read_counter();
+		sample->throttle_after = sample->last_count + fie_ramp_time;
 		sample->initialized = true;
 		return;
 	}
@@ -248,10 +250,13 @@ static void fie_sample_cpu(struct fie_cpu *sample, int cpu)
 		sample->window.constant += delta.constant;
 		sample->window_end = now;
 
-		if (!sample->throttle_window.constant)
-			sample->window_start = sample->last_count;
-		sample->throttle_window.core += delta.core;
-		sample->throttle_window.constant += delta.constant;
+		/* Keep wake-up transients in the PELT scale, out of pressure. */
+		if (sample->last_count >= sample->throttle_after) {
+			if (!sample->throttle_window.constant)
+				sample->window_start = sample->last_count;
+			sample->throttle_window.core += delta.core;
+			sample->throttle_window.constant += delta.constant;
+		}
 	} else if (count.constant < sample->prev.constant || count.core < sample->prev.core) {
 		sample->window = (struct fie_sample){ };
 		sample->throttle_window = (struct fie_sample){ };
@@ -498,6 +503,7 @@ void fie_cpu_idle(bool idle)
 		else if (sample->initialized) {
 			sample->prev = fie_read_counters(sample->use_timer);
 			sample->last_count = arch_timer_read_counter();
+			sample->throttle_after = sample->last_count + fie_ramp_time;
 			sample->throttle_window = (struct fie_sample){ };
 		}
 		sample->idle = idle;
