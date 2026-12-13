@@ -528,23 +528,15 @@ static void pmu_update_stats(int cpu, struct cpu_pmu *pmu,
 static void update_thermal_pressure(struct throt_data *t,
 				    enum cpu_throttle_src src, unsigned int cap)
 {
-	unsigned int capped_freq = UINT_MAX;
-	int i;
+	unsigned int limit = min(t->cap[CPU_CPUFREQ_THROTTLE], t->cap[CPU_HW_THROTTLE]);
 
-	/*
-	 * Update the thermal pressure for the designated source if it's
-	 * different, and then aggregate the thermal pressure applied by all
-	 * sources. This updates all CPUs within the same clock domain.
-	 */
 	if (t->cap[src] == cap)
 		return;
 
-	t->cap[src] = cap;
-	for (i = 0; i < ARRAY_SIZE(t->cap); i++) {
-		if (t->cap[i] < capped_freq)
-			capped_freq = t->cap[i];
-	}
-	arch_update_hw_pressure(&t->cpus, capped_freq);
+	WRITE_ONCE(t->cap[src], cap);
+	cap = min(t->cap[CPU_CPUFREQ_THROTTLE], t->cap[CPU_HW_THROTTLE]);
+	if (limit != cap)
+		arch_update_hw_pressure(&t->cpus, cap);
 }
 
 bool fie_cpufreq_pressure(unsigned int cpu, unsigned int cap)
