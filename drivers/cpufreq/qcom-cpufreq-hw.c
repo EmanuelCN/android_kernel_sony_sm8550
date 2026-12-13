@@ -561,8 +561,11 @@ static void qcom_lmh_dcvs_notify(struct qcom_cpufreq_data *data)
 
 	/* Update thermal pressure (the boost frequencies are accepted) */
 	if (READ_ONCE(data->dcvsh_freq_limit) != thermal_pressure) {
-		fie_cpufreq_pressure(cpu, thermal_pressure >= policy->cpuinfo.max_freq ?
-				     UINT_MAX : thermal_pressure);
+		unsigned int cap = thermal_pressure >= policy->cpuinfo.max_freq ?
+				   UINT_MAX : thermal_pressure;
+
+		if (!fie_cpufreq_pressure(cpu, cap))
+			arch_update_hw_pressure(policy->related_cpus, thermal_pressure);
 		WRITE_ONCE(data->dcvsh_freq_limit, thermal_pressure);
 	}
 
@@ -732,7 +735,9 @@ static int qcom_cpufreq_hw_cpu_offline(struct cpufreq_policy *policy)
 	cancel_delayed_work_sync(&data->throttle_work);
 	irq_set_affinity_and_hint(data->throttle_irq, NULL);
 
-	fie_cpufreq_pressure(cpumask_first(policy->related_cpus), U32_MAX);
+	if (!fie_cpufreq_pressure(policy->cpu, U32_MAX) &&
+	    !cpumask_empty(policy->related_cpus))
+		arch_update_hw_pressure(policy->related_cpus, U32_MAX);
 	WRITE_ONCE(data->dcvsh_freq_limit, U32_MAX);
 	trace_dcvsh_throttle(cpumask_first(policy->related_cpus), 0);
 

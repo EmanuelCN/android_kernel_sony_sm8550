@@ -482,18 +482,18 @@ static void update_thermal_pressure(struct throt_data *t,
 	arch_update_hw_pressure(&t->cpus, capped_freq);
 }
 
-void fie_cpufreq_pressure(int cpu, unsigned int cap)
+bool fie_cpufreq_pressure(unsigned int cpu, unsigned int cap)
 {
 	struct throt_data *t = per_cpu(domain_throt_data, cpu);
 	unsigned long flags;
 
 	if (!t)
-		return;
+		return false;
 
-	/* Update the throttle set via cpufreq policy (e.g., via LMh) */
 	raw_spin_lock_irqsave(&t->throt_lock, flags);
 	update_thermal_pressure(t, CPU_CPUFREQ_THROTTLE, cap);
 	raw_spin_unlock_irqrestore(&t->throt_lock, flags);
+	return true;
 }
 EXPORT_SYMBOL_GPL(fie_cpufreq_pressure);
 
