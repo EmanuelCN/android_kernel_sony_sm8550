@@ -156,6 +156,9 @@ static DEFINE_PER_CPU_READ_MOSTLY(struct throt_data *, domain_throt_data);
 
 static DEFINE_STATIC_KEY_FALSE(fie_ready);
 static int cpuhp_state;
+static DEFINE_MUTEX(fie_lock);
+static bool hooks_ready;
+static bool cpufreq_ready;
 
 enum pmu_events {
 	CPU_CYCLES,
@@ -240,7 +243,7 @@ static int create_perf_events(int cpu)
 	for (i = 0; i < PMU_EVT_MAX; i++) {
 		attr.config = pmu_evt_id[i];
 		cpev->pev[i] = create_pev(&attr, cpu);
-		if (WARN_ON(IS_ERR(cpev->pev[i])))
+		if (IS_ERR(cpev->pev[i]))
 			goto release_pevs;
 	}
 
@@ -571,7 +574,7 @@ static void update_cpu_hw_throttle(void)
 		goto reset_stats;
 
 	/* Calculate the measured frequency */
-	max_freq = READ_ONCE(per_cpu(cpu_max_freq, cpu));
+	max_freq = per_cpu(cpu_max_freq, cpu);
 	ns = cntpct_to_ns(htd->const_cyc);
 	freq = min(max_freq, USEC_PER_SEC * htd->cpu_cyc / ns);
 
@@ -699,6 +702,9 @@ static void update_freq_scale(int cpu, struct rq *rq, bool local_cpu)
 	struct htd_data *htd = &pmu->htd;
 	struct pmu_stat cur, prev;
 
+	if (!READ_ONCE(pmu->cur_ptr[0]))
+		goto remote;
+
 	if (local_cpu) {
 		pmu_update_stats(cpu, pmu, &cur, &prev);
 		add_htd_data(htd, &cur, &prev);
@@ -719,9 +725,9 @@ static void update_freq_scale(int cpu, struct rq *rq, bool local_cpu)
 	 * although the cycle counter stops incrementing while the CPU idles,
 	 * the system timer doesn't.
 	 */
-	if (rq->cpu == cpu && READ_ONCE(per_cpu(cpu_max_freq, cpu))) {
+	if (rq->cpu == cpu) {
 		if (sfd->const_cyc >= cpu_min_sample_cntpct) {
-			u64 max_freq = READ_ONCE(per_cpu(cpu_max_freq, cpu));
+			u64 max_freq = per_cpu(cpu_max_freq, cpu);
 			u64 freq, ns = cntpct_to_ns(sfd->const_cyc);
 
 			/* Report the measured frequency and reset the stats */
@@ -746,6 +752,7 @@ static void update_freq_scale(int cpu, struct rq *rq, bool local_cpu)
 	}
 	raw_spin_unlock(&sfd->lock);
 
+remote:
 	/*
 	 * Update the frequency scale data for the remote CPU when the updated
 	 * runqueue doesn't belong to this CPU. This recursion is bounded.
@@ -801,7 +808,8 @@ void fie_update_rq_clock(struct rq *rq)
  */
 static void fie_tick_entry(void *data, struct rq *rq)
 {
-	update_cpu_hw_throttle();
+	if (static_branch_unlikely(&fie_ready))
+		update_cpu_hw_throttle();
 }
 
 static void fie_cpu_idle(int cpu, bool idle)
@@ -816,7 +824,7 @@ static void fie_cpu_idle(int cpu, bool idle)
 		return;
 
 	/* Don't race with CPU hotplug */
-	if (unlikely(!cpu_active(cpu)))
+	if (unlikely(!cpu_active(cpu) || !pmu->cur_ptr[0]))
 		return;
 
 	set_cpu_hw_throttle_idle(cpu, idle);
@@ -877,6 +885,10 @@ static int fie_cpuhp_up(unsigned int cpu)
 	bool has_amu;
 	int ret;
 
+	/* A failed policy can leave the driver registered for other CPUs. */
+	if (!cpufreq_cpu_get_raw(cpu) || !per_cpu(cpu_max_freq, cpu))
+		return 0;
+
 	/* Only probe the core counter on CPUs that implement the AMU. */
 	has_amu = cpu_has_amu_feat(cpu) && read_sysreg_s(SYS_AMEVCNTR0_CORE_EL0);
 	per_cpu(cpu_has_amu, cpu) = has_amu;
@@ -897,9 +909,10 @@ static int fie_cpuhp_up(unsigned int cpu)
 	}
 
 	if (!has_amu) {
+		/* A busy PMU must not prevent a CPU from coming online. */
 		ret = create_perf_events(cpu);
 		if (ret)
-			return ret;
+			return 0;
 	}
 
 	pmu->idle = true;
@@ -921,6 +934,11 @@ static int fie_cpuhp_up(unsigned int cpu)
 	reset_sfd_data(sfd);
 	reset_htd_data(htd);
 
+	/*
+	 * CPUFreq may have installed the arm64 source at policy creation
+	 * or hotplug. Replace it only after our counters are available.
+	 */
+	topology_clear_scale_freq_source(SCALE_FREQ_SOURCE_ARCH, cpumask_of(cpu));
 	topology_set_scale_freq_source(&fie_sfd, cpumask_of(cpu));
 
 	/* Clear the hardware throttle idle flag for this CPU */
@@ -932,6 +950,12 @@ static int fie_cpuhp_up(unsigned int cpu)
 
 static int fie_cpuhp_down(unsigned int cpu)
 {
+	struct cpu_pmu *pmu = &per_cpu(cpu_pmu_evs, cpu);
+
+	if (!pmu->cur_ptr[0])
+		return 0;
+
+	pmu->cur_ptr[0] = NULL;
 	topology_clear_scale_freq_source(SCALE_FREQ_SOURCE_ARCH,
 					 cpumask_of(cpu));
 	if (!per_cpu(cpu_has_amu, cpu))
@@ -953,6 +977,11 @@ static int fie_cpuhp_down(unsigned int cpu)
 static int fie_reboot(struct notifier_block *notifier, unsigned long val,
 		      void *cmd)
 {
+	mutex_lock(&fie_lock);
+	hooks_ready = false;
+	if (cpuhp_state <= 0)
+		goto out;
+
 	/*
 	 * Disable all hooks and clear scale_freq source to prevent further PMU
 	 * register access after this. PMU registers must not be accessed after
@@ -971,6 +1000,9 @@ static int fie_reboot(struct notifier_block *notifier, unsigned long val,
 	static_branch_disable(&fie_ready);
 	kick_all_cpus_sync();
 	cpuhp_remove_state_nocalls(cpuhp_state);
+	cpuhp_state = 0;
+out:
+	mutex_unlock(&fie_lock);
 	return NOTIFY_OK;
 }
 
@@ -980,44 +1012,75 @@ static struct notifier_block fie_reboot_nb = {
 	.priority = INT_MAX
 };
 
-static int __init fie_init(void)
+/*
+ * Tensor AIO waits for CPUFreq before replacing the architecture source.
+ * Qualcomm can register either before late init or from a module later.
+ * Run outside CPUFreq's hotplug callbacks and register the hooks only once.
+ */
+static void fie_start(void)
 {
-	/*
-	 * Delete the arch's scale_freq_data callback to get rid of the
-	 * duplicated work by the arch's callback, since we read the same
-	 * values. This also lets the frequency invariance engine work on cores
-	 * that lack the AMU const cycles counter, since we use a workaround for
-	 * such CPUs by using cpuidle callbacks to deduct time spent in WFE/WFI,
-	 * which is good enough despite not tracking WFE/WFI usage outside of
-	 * cpuidle (such as WFE/WFI usage in __delay()).
-	 *
-	 * A new scale_freq_data callback is installed in fie_cpuhp_up().
-	 */
-	topology_clear_scale_freq_source(SCALE_FREQ_SOURCE_ARCH,
-					 cpu_possible_mask);
+	if (!hooks_ready || !cpufreq_ready || cpuhp_state > 0)
+		return;
 
-	/* Register the CPU hotplug notifier with calls to all online CPUs */
 	cpuhp_state = cpuhp_setup_state(CPUHP_AP_ONLINE_DYN, "fie",
 					fie_cpuhp_up, fie_cpuhp_down);
-	BUG_ON(cpuhp_state <= 0);
+	if (cpuhp_state < 0) {
+		pr_err("FIE hotplug setup failed (%d)\n", cpuhp_state);
+		return;
+	}
 
-	/* Precompute arithmetic to convert between ticks and nanoseconds */
-	calc_cntpct_arith();
-
-	/*
-	 * Register the cpuidle callback for frequency-invariant counting needed
-	 * to set the CPU frequency scale correctly in update_freq_scale().
-	 */
-	BUG_ON(register_trace_android_vh_cpu_idle_enter(fie_idle_enter, NULL));
-	BUG_ON(register_trace_android_vh_cpu_idle_exit(fie_idle_exit, NULL));
-
-	/* Install the scheduler tick entry hook to detect CPU HW throttling */
-	BUG_ON(register_trace_android_rvh_tick_entry(fie_tick_entry, NULL));
-
-	/* Begin updating CPU scheduler statistics from update_rq_clock() */
 	static_branch_enable(&fie_ready);
+	/* Wake CPUs that went idle before the entry hook was active. */
+	kick_all_cpus_sync();
+}
 
-	register_reboot_notifier(&fie_reboot_nb);
+void fie_cpufreq_ready(bool ready)
+{
+	mutex_lock(&fie_lock);
+	cpufreq_ready = ready;
+	if (ready) {
+		fie_start();
+	} else if (cpuhp_state > 0) {
+		static_branch_disable(&fie_ready);
+		kick_all_cpus_sync();
+		cpuhp_remove_state(cpuhp_state);
+		cpuhp_state = 0;
+	}
+	mutex_unlock(&fie_lock);
+}
+EXPORT_SYMBOL_GPL(fie_cpufreq_ready);
+
+static int __init fie_init(void)
+{
+	int ret;
+
+	calc_cntpct_arith();
+	ret = register_reboot_notifier(&fie_reboot_nb);
+	if (ret)
+		return ret;
+
+	ret = register_trace_android_vh_cpu_idle_enter(fie_idle_enter, NULL);
+	if (ret)
+		goto unregister_reboot;
+	ret = register_trace_android_vh_cpu_idle_exit(fie_idle_exit, NULL);
+	if (ret)
+		goto unregister_enter;
+	ret = register_trace_android_rvh_tick_entry(fie_tick_entry, NULL);
+	if (ret)
+		goto unregister_exit;
+
+	mutex_lock(&fie_lock);
+	hooks_ready = true;
+	fie_start();
+	mutex_unlock(&fie_lock);
 	return 0;
+
+unregister_exit:
+	unregister_trace_android_vh_cpu_idle_exit(fie_idle_exit, NULL);
+unregister_enter:
+	unregister_trace_android_vh_cpu_idle_enter(fie_idle_enter, NULL);
+unregister_reboot:
+	unregister_reboot_notifier(&fie_reboot_nb);
+	return ret;
 }
 late_initcall(fie_init);

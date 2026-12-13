@@ -992,14 +992,17 @@ static int qcom_cpufreq_hw_driver_probe(struct platform_device *pdev)
 	ret = cpufreq_register_driver(&cpufreq_qcom_hw_driver);
 	if (ret)
 		dev_err(&pdev->dev, "CPUFreq HW driver failed to register\n");
-	else
+	else {
+		fie_cpufreq_ready(true);
 		dev_dbg(&pdev->dev, "QCOM CPUFreq HW driver initialized\n");
+	}
 
 	return ret;
 }
 
 static void qcom_cpufreq_hw_driver_remove(struct platform_device *pdev)
 {
+	fie_cpufreq_ready(false);
 	cpufreq_unregister_driver(&cpufreq_qcom_hw_driver);
 }
 
