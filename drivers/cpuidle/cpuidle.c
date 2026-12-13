@@ -283,8 +283,10 @@ noinstr int cpuidle_enter_state(struct cpuidle_device *dev,
 	 * broadcast must be assigned after the vendor hook.
 	 */
 	trace_android_vh_cpu_idle_enter(&index, dev);
-	if (index < 0)
+	if (index < 0) {
+		fie_cpu_idle(false);
 		return index;
+	}
 
 	target_state = &drv->states[index];
 	broadcast = !!(target_state->flags & CPUIDLE_FLAG_TIMER_STOP);
