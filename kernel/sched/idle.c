@@ -6,6 +6,7 @@
  * (NOTE: these are not related to SCHED_IDLE batch scheduled
  *        tasks which are handled in sched/fair.c )
  */
+#include <linux/fie.h>
 #include <linux/cpuidle.h>
 #include <linux/suspend.h>
 #include <linux/livepatch.h>
@@ -116,11 +117,13 @@ void __cpuidle default_idle_call(void)
 	if (!current_clr_polling_and_test()) {
 		cond_tick_broadcast_enter();
 		trace_cpu_idle(1, smp_processor_id());
+		fie_cpu_idle(true);
 		stop_critical_timings();
 
 		ct_cpuidle_enter();
 		arch_cpu_idle();
 		ct_cpuidle_exit();
+		fie_cpu_idle(false);
 
 		start_critical_timings();
 		trace_cpu_idle(PWR_EVENT_EXIT, smp_processor_id());
