@@ -125,6 +125,7 @@ struct cpu_pmu {
 	} sfd; /* Scale Frequency Data */
 	struct htd_data {
 		u64 start;
+		u64 end;
 		u64 cpu_cyc;
 		u64 const_cyc;
 	} htd; /* Hardware Throttle Data */
@@ -604,7 +605,7 @@ static void fie_rate_latched(int cpu, const struct fie_rate_info *cookie)
 
 static void reset_htd_data(struct htd_data *htd)
 {
-	htd->cpu_cyc = htd->const_cyc = htd->start = 0;
+	htd->cpu_cyc = htd->const_cyc = htd->start = htd->end = 0;
 }
 
 static void add_htd_data(struct htd_data *htd, const struct pmu_stat *cur,
@@ -612,9 +613,10 @@ static void add_htd_data(struct htd_data *htd, const struct pmu_stat *cur,
 {
 	/* Record the starting time of this sample window */
 	if (!htd->start)
-		htd->start = cur->cntpct;
+		htd->start = prev->cntpct;
 
 	/* Accumulate data for calculating the CPU's frequency */
+	htd->end = cur->cntpct;
 	htd->cpu_cyc += cur->cpu_cyc - prev->cpu_cyc;
 	htd->const_cyc += cur->const_cyc - prev->const_cyc;
 }
