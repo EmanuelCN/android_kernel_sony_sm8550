@@ -159,6 +159,8 @@ static bool sugov_update_next_freq(struct sugov_policy *sg_policy, u64 time,
 	} else if (next_freq < sg_policy->next_freq &&
 		   sugov_should_rate_limit(sg_policy, time) &&
 		   arch_scale_freq_invariant()) {
+		/* Resolve a deferred target again even if utilization is unchanged. */
+		sg_policy->cached_raw_freq = UINT_MAX;
 		return false;
 	}
 
@@ -260,7 +262,7 @@ static unsigned int get_next_freq(struct sugov_policy *sg_policy,
 	 * higher than it.
 	 */
 	if (mult_frac(100, freq - h_freq, l_freq - h_freq) < 20)
-		return h_freq;
+		return cpufreq_driver_resolve_freq(policy, h_freq);
 
 	return l_freq;
 }
