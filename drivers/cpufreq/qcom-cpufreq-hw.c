@@ -88,6 +88,7 @@ struct qcom_cpufreq_data {
 	bool per_core_dcvs;
 	unsigned long dcvsh_freq_limit;
 	struct device_attribute freq_limit_attr;
+	struct device *freq_limit_dev;
 };
 
 static unsigned long cpu_hw_rate, xo_rate;
@@ -690,7 +691,8 @@ static int qcom_cpufreq_hw_lmh_init(struct cpufreq_policy *policy, int index,
 	data->freq_limit_attr.show = dcvsh_freq_limit_show;
 	data->freq_limit_attr.attr.mode = 0444;
 	data->dcvsh_freq_limit = U32_MAX;
-	device_create_file(cpu_dev, &data->freq_limit_attr);
+	if (!device_create_file(cpu_dev, &data->freq_limit_attr))
+		data->freq_limit_dev = get_device(cpu_dev);
 
 	return 0;
 }
@@ -742,6 +744,12 @@ static void qcom_cpufreq_hw_lmh_exit(struct qcom_cpufreq_data *data)
 	if (data->throttle_irq <= 0)
 		return;
 
+	/* The policy CPU may have changed since the attribute was created. */
+	if (data->freq_limit_dev) {
+		device_remove_file(data->freq_limit_dev, &data->freq_limit_attr);
+		put_device(data->freq_limit_dev);
+		data->freq_limit_dev = NULL;
+	}
 	free_irq(data->throttle_irq, data);
 }
 
