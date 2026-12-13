@@ -176,7 +176,8 @@ void arch_cpu_idle_enter(void)
 {
 	unsigned int cpu = smp_processor_id();
 
-	if (!amu_fie_cpu_supported(cpu))
+	/* The idle path calls the native tick outside the topology API. */
+	if (!amu_fie_cpu_supported(cpu) || fie_cpu_enabled())
 		return;
 
 	/* Kick in AMU update but only if one has not happened already */

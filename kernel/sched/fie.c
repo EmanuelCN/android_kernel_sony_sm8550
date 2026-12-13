@@ -210,6 +210,13 @@ void fie_init_cpu_domain(const struct cpumask *cpus, unsigned int max_freq)
 }
 EXPORT_SYMBOL_GPL(fie_init_cpu_domain);
 
+/* Called on the idle CPU with local IRQs disabled. */
+bool fie_cpu_enabled(void)
+{
+	return static_branch_unlikely(&fie_ready) &&
+		this_cpu_read(cpu_pmu_evs.cur_ptr[0]);
+}
+
 static unsigned int fie_recent_freq(int cpu, u64 max_age)
 {
 	struct sfd_data *sfd = &per_cpu(cpu_pmu_evs, cpu).sfd;
