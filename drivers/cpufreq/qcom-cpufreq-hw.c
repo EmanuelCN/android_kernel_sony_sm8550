@@ -27,10 +27,8 @@
 #define LUT_MAX_ENTRIES			40U
 #define LUT_SRC				GENMASK(31, 30)
 #define LUT_L_VAL			GENMASK(7, 0)
-#define LUT_CORE_COUNT			GENMASK(18, 16)
 #define LUT_VOLT			GENMASK(11, 0)
 #define CLK_HW_DIV			2
-#define LUT_TURBO_IND			1
 #define MAX_FN_SIZE			20
 
 #define GT_IRQ_STATUS			BIT(2)
@@ -58,7 +56,6 @@ struct qcom_cpufreq_soc_data {
 	u32 reg_cycle_cntr;
 	u8 lut_row_size;
 	bool accumulative_counter;
-	bool turbo_ind_support;
 	bool perf_lock_support;
 };
 
@@ -83,7 +80,6 @@ struct qcom_cpufreq_data {
 	} throttle_state;
 	struct delayed_work throttle_work;
 	struct cpufreq_policy *policy;
-	unsigned long last_non_boost_freq;
 
 	bool per_core_dcvs;
 	unsigned long dcvsh_freq_limit;
@@ -226,29 +222,6 @@ static int qcom_cpufreq_hw_target_index(struct cpufreq_policy *policy,
 	return 0;
 }
 
-static int qcom_cpufreq_hw_resume_index(struct cpufreq_policy *policy)
-{
-	struct cpufreq_frequency_table *entry;
-	unsigned int min_freq = READ_ONCE(policy->min);
-	unsigned int max_freq = READ_ONCE(policy->max);
-	bool boost_enabled = READ_ONCE(policy->boost_enabled);
-	unsigned int best_freq = 0;
-	int index, best = -1;
-
-	cpufreq_for_each_valid_entry_idx(entry, policy->freq_table, index) {
-		if (entry->frequency < min_freq || entry->frequency > max_freq ||
-		    (!boost_enabled && (entry->flags & CPUFREQ_BOOST_FREQ)))
-			continue;
-
-		if (entry->frequency > best_freq) {
-			best = index;
-			best_freq = entry->frequency;
-		}
-	}
-
-	return best;
-}
-
 static int qcom_cpufreq_hw_resume(struct cpufreq_policy *policy)
 {
 	struct cpufreq_freqs freqs = {};
@@ -259,8 +232,8 @@ static int qcom_cpufreq_hw_resume(struct cpufreq_policy *policy)
 	 * CPUFreq calls this before restarting the governor after s2idle.
 	 */
 	down_write(&policy->rwsem);
-	index = qcom_cpufreq_hw_resume_index(policy);
-	if (index < 0)
+	index = cpufreq_frequency_table_target(policy, policy->max, CPUFREQ_RELATION_H);
+	if (!cpufreq_is_in_limits(policy, index))
 		goto out;
 
 	freqs.old = policy->cur;
@@ -354,8 +327,7 @@ static unsigned int qcom_cpufreq_hw_fast_switch(struct cpufreq_policy *policy,
 static int qcom_cpufreq_hw_read_lut(struct device *cpu_dev,
 				    struct cpufreq_policy *policy)
 {
-	u32 data, src, lval, i, core_count, prev_freq = 0, freq;
-	u32 volt, max_cc = 0;
+	u32 data, src, lval, i, prev_freq = 0, freq, volt;
 	struct cpufreq_frequency_table	*table;
 	struct dev_pm_opp *opp;
 	unsigned long rate;
@@ -393,71 +365,32 @@ static int qcom_cpufreq_hw_read_lut(struct device *cpu_dev,
 				      i * soc_data->lut_row_size);
 		src = FIELD_GET(LUT_SRC, data);
 		lval = FIELD_GET(LUT_L_VAL, data);
-		core_count = FIELD_GET(LUT_CORE_COUNT, data);
-
-		if (i == 0)
-			max_cc = core_count;
-
-		data = readl_relaxed(drv_data->base + soc_data->reg_volt_lut +
-				      i * soc_data->lut_row_size);
-		volt = FIELD_GET(LUT_VOLT, data) * 1000;
 
 		if (src)
 			freq = xo_rate * lval / 1000;
 		else
 			freq = cpu_hw_rate / 1000;
 
-		if (core_count == LUT_TURBO_IND && soc_data->turbo_ind_support) {
-			table[i].frequency = CPUFREQ_ENTRY_INVALID;
-		} else if (freq != prev_freq) {
-			if (!qcom_cpufreq_update_opp(cpu_dev, freq, volt)) {
-				table[i].frequency = freq;
-				if (core_count < max_cc)
-					table[i].flags = CPUFREQ_BOOST_FREQ;
-				dev_dbg(cpu_dev, "index=%d freq=%d, core_count %d\n", i,
-				freq, core_count);
-			} else {
-				dev_warn(cpu_dev, "failed to update OPP for freq=%d\n", freq);
-				table[i].frequency = CPUFREQ_ENTRY_INVALID;
-			}
-		}
-
-		/*
-		 * Two of the same frequencies with the same core counts means
-		 * end of table
-		 */
-		if (i > 0 && prev_freq == freq) {
-			struct cpufreq_frequency_table *prev = &table[i - 1];
-
-			/*
-			 * Only treat the last frequency that might be a boost
-			 * as the boost frequency
-			 */
-			if (prev->frequency == CPUFREQ_ENTRY_INVALID) {
-				if (!qcom_cpufreq_update_opp(cpu_dev, prev_freq, volt)) {
-					prev->frequency = prev_freq;
-					prev->flags = CPUFREQ_BOOST_FREQ;
-				} else {
-					dev_warn(cpu_dev, "failed to update OPP for freq=%d\n",
-						 freq);
-				}
-			}
-
+		/* A repeated frequency marks the end of the hardware table. */
+		if (i && freq == prev_freq)
 			break;
-		}
 
+		data = readl_relaxed(drv_data->base + soc_data->reg_volt_lut +
+				      i * soc_data->lut_row_size);
+		volt = FIELD_GET(LUT_VOLT, data) * 1000;
+
+		/* Keep each frequency at the index used by the hardware. */
+		if (qcom_cpufreq_update_opp(cpu_dev, freq, volt)) {
+			dev_warn(cpu_dev, "failed to update OPP for freq=%u\n", freq);
+			table[i].frequency = CPUFREQ_ENTRY_INVALID;
+		} else {
+			table[i].frequency = freq;
+		}
 		prev_freq = freq;
 	}
 
 	table[i].frequency = CPUFREQ_TABLE_END;
 	policy->freq_table = table;
-
-	for (i = 0; i < LUT_MAX_ENTRIES && table[i].frequency != CPUFREQ_TABLE_END; i++) {
-		if (table[i].flags == CPUFREQ_BOOST_FREQ)
-			break;
-
-		drv_data->last_non_boost_freq = table[i].frequency;
-	}
 
 	dev_pm_opp_set_sharing_cpus(cpu_dev, policy->cpus);
 
@@ -544,22 +477,12 @@ static void qcom_lmh_dcvs_notify(struct qcom_cpufreq_data *data)
 		enable_irq(data->throttle_irq);
 		trace_dcvsh_throttle(cpu, 0);
 	} else {
-		/*
-		 * If the frequency is at least the highest, non-boost
-		 * frequency, then the delta vs. what's requested is likely due
-		 * to core-count boost limitations and shouldn't be
-		 * communicated as thermal pressure.
-		 */
-		if (throttled_freq >= data->last_non_boost_freq)
-			thermal_pressure = policy->cpuinfo.max_freq;
-
 		mod_delayed_work(system_highpri_wq, &data->throttle_work,
 				 msecs_to_jiffies(10));
 	}
 
 	trace_dcvsh_freq(cpu, requested_freq, throttled_freq, thermal_pressure);
 
-	/* Update thermal pressure (the boost frequencies are accepted) */
 	if (READ_ONCE(data->dcvsh_freq_limit) != thermal_pressure) {
 		unsigned int cap = thermal_pressure >= policy->cpuinfo.max_freq ?
 				   UINT_MAX : thermal_pressure;
@@ -614,7 +537,6 @@ static const struct qcom_cpufreq_soc_data qcom_soc_data = {
 	.reg_cycle_cntr = 0x9c0,
 	.lut_row_size = 32,
 	.accumulative_counter = false,
-	.turbo_ind_support = true,
 };
 
 static const struct qcom_cpufreq_soc_data epss_soc_data = {
@@ -628,7 +550,6 @@ static const struct qcom_cpufreq_soc_data epss_soc_data = {
 	.reg_cycle_cntr = 0x3c4,
 	.lut_row_size = 4,
 	.accumulative_counter = true,
-	.turbo_ind_support = false,
 	.perf_lock_support = false,
 };
 
@@ -643,7 +564,6 @@ static const struct qcom_cpufreq_soc_data epss_pdmem_soc_data = {
 	.reg_cycle_cntr = 0x3c4,
 	.lut_row_size = 4,
 	.accumulative_counter = true,
-	.turbo_ind_support = false,
 	.perf_lock_support = true,
 };
 
@@ -780,8 +700,9 @@ static int qcom_cpufreq_hw_cpu_init(struct cpufreq_policy *policy)
 	void __iomem *base;
 	struct qcom_cpufreq_data *data;
 	char pdmem_name[MAX_FN_SIZE] = {};
-	unsigned int max_freq;
-	int ret, index, i;
+	struct cpufreq_frequency_table *entry;
+	unsigned int max_freq = 0;
+	int ret, index;
 
 	cpu_dev = get_cpu_device(policy->cpu);
 	if (!cpu_dev) {
@@ -887,27 +808,14 @@ static int qcom_cpufreq_hw_cpu_init(struct cpufreq_policy *policy)
 		goto error;
 	}
 
-	if (policy_has_boost_freq(policy)) {
-		ret = cpufreq_enable_boost_support();
-		if (ret)
-			dev_warn(cpu_dev, "failed to enable boost: %d\n", ret);
-	}
-
 	ret = qcom_cpufreq_hw_lmh_init(policy, index, cpu_dev);
 	if (ret)
 		goto error;
 
-	/*
-	 * Register this frequency domain with FIE now that the freq table is
-	 * populated. Scan the table for the max frequency since cpuinfo.max_freq
-	 * isn't set until after cpu_init returns.
-	 */
-	max_freq = 0;
-	for (i = 0; policy->freq_table[i].frequency != CPUFREQ_TABLE_END; i++) {
-		if (policy->freq_table[i].frequency != CPUFREQ_ENTRY_INVALID &&
-		    policy->freq_table[i].frequency > max_freq)
-			max_freq = policy->freq_table[i].frequency;
-	}
+	/* CPUFreq fills in cpuinfo.max_freq after ->init() returns. */
+	cpufreq_for_each_valid_entry(entry, policy->freq_table)
+		max_freq = max(max_freq, entry->frequency);
+
 	fie_init_cpu_domain(policy->cpus, max_freq);
 	qcom_cpufreq_seed_fie(policy);
 
@@ -941,12 +849,6 @@ static void qcom_cpufreq_ready(struct cpufreq_policy *policy)
 	}
 }
 
-static struct freq_attr *qcom_cpufreq_hw_attr[] = {
-	&cpufreq_freq_attr_scaling_available_freqs,
-	&cpufreq_freq_attr_scaling_boost_freqs,
-	NULL
-};
-
 static struct cpufreq_driver cpufreq_qcom_hw_driver = {
 	.flags		= CPUFREQ_NEED_INITIAL_FREQ_CHECK |
 			  CPUFREQ_HAVE_GOVERNOR_PER_POLICY |
@@ -962,9 +864,8 @@ static struct cpufreq_driver cpufreq_qcom_hw_driver = {
 	.register_em	= cpufreq_register_em_with_opp,
 	.fast_switch    = qcom_cpufreq_hw_fast_switch,
 	.name		= "qcom-cpufreq-hw",
-	.attr		= qcom_cpufreq_hw_attr,
+	.attr		= cpufreq_generic_attr,
 	.ready		= qcom_cpufreq_ready,
-	.boost_enabled	= true,
 };
 
 static int qcom_cpufreq_hw_driver_probe(struct platform_device *pdev)
