@@ -247,6 +247,16 @@ static int create_perf_events(int cpu)
 			goto release_pevs;
 	}
 
+	/*
+	 * armv8pmu_get_event_idx() may use a programmable counter when
+	 * index zero is busy. fie_pmu_read() reads PMCCNTR_EL0 directly.
+	 */
+	if (READ_ONCE(cpev->pev[CPU_CYCLES]->state) != PERF_EVENT_STATE_ACTIVE ||
+	    READ_ONCE(cpev->pev[CPU_CYCLES]->hw.idx) != 0) {
+		release_perf_events(cpu);
+		return -EBUSY;
+	}
+
 	return 0;
 
 release_pevs:
