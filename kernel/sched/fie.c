@@ -10,6 +10,7 @@
 #include <linux/sched/topology.h>
 #include <linux/units.h>
 #include <asm/arch_timer.h>
+#include <asm/cpufeature.h>
 #include <asm/cputype.h>
 #include <asm/sysreg.h>
 #include <linux/perf/arm_pmuv3.h>
@@ -873,12 +874,8 @@ static int fie_cpuhp_up(unsigned int cpu)
 	bool has_amu;
 	int ret;
 
-	/* Detect AMU capabilities at runtime */
-#if IS_ENABLED(CONFIG_ARM64_AMU_EXTN)
-	has_amu = read_sysreg_s(SYS_AMEVCNTR0_CORE_EL0);
-#else
-	has_amu = false;
-#endif
+	/* Only probe the core counter on CPUs that implement the AMU. */
+	has_amu = cpu_has_amu_feat(cpu) && read_sysreg_s(SYS_AMEVCNTR0_CORE_EL0);
 	per_cpu(cpu_has_amu, cpu) = has_amu;
 
 	/*
@@ -890,7 +887,8 @@ static int fie_cpuhp_up(unsigned int cpu)
 
 		per_cpu(cpu_has_amu_const, cpu) =
 			!(MIDR_IMPLEMENTOR(midr) == ARM_CPU_IMP_ARM &&
-			  MIDR_PARTNUM(midr) == ARM_CPU_PART_CORTEX_A510);
+			  MIDR_PARTNUM(midr) == ARM_CPU_PART_CORTEX_A510) &&
+			read_sysreg_s(SYS_AMEVCNTR0_CONST_EL0);
 	} else {
 		per_cpu(cpu_has_amu_const, cpu) = false;
 	}
