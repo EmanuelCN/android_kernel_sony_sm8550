@@ -112,6 +112,7 @@ struct cpu_pmu {
 	 */
 	struct pmu_stat *cur_ptr[2] __aligned(16);
 	struct pmu_stat cur[2];
+	bool idle;
 	struct sfd_data {
 		raw_spinlock_t lock;
 		u64 cpu_cyc;
@@ -196,6 +197,8 @@ void fie_init_cpu_domain(const struct cpumask *cpus, unsigned int max_freq)
 	cpumask_copy(&t->cpus, cpus);
 	t->cpu = cpumask_first(cpus);
 	t->nr_domain_cpus = cpumask_weight(cpus);
+	/* Each successful CPU startup accounts for one active CPU. */
+	t->idle_cpus = t->nr_domain_cpus;
 
 	for_each_cpu(cpu, cpus)
 		per_cpu(domain_throt_data, cpu) = t;
@@ -646,10 +649,13 @@ reset_stats:
 static void set_cpu_hw_throttle_idle(int cpu, bool idle)
 {
 	struct throt_data *t = per_cpu(domain_throt_data, cpu);
+	struct cpu_pmu *pmu = &per_cpu(cpu_pmu_evs, cpu);
 
-	if (!t)
+	/* An idle exit may be the first callback seen at startup. */
+	if (!t || pmu->idle == idle)
 		return;
 
+	pmu->idle = idle;
 	raw_spin_lock(&t->idle_cpu_lock);
 	if (idle) {
 		/*
@@ -899,6 +905,8 @@ static int fie_cpuhp_up(unsigned int cpu)
 			return ret;
 	}
 
+	pmu->idle = true;
+
 	/* Initialize the pointers to the saved CPU stats */
 	pmu->cur_ptr[0] = &pmu->cur[0];
 	pmu->cur_ptr[1] = &pmu->cur[1];
@@ -919,7 +927,9 @@ static int fie_cpuhp_up(unsigned int cpu)
 	topology_set_scale_freq_source(&fie_sfd, cpumask_of(cpu));
 
 	/* Clear the hardware throttle idle flag for this CPU */
+	local_irq_disable();
 	set_cpu_hw_throttle_idle(cpu, false);
+	local_irq_enable();
 	return 0;
 }
 
