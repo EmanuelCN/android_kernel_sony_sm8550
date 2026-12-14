@@ -118,7 +118,10 @@ static struct qrtr_node *node_get(unsigned int node_id)
 		return NULL;
 
 	node->id = node_id;
-	xa_init(&node->servers);
+	/* Receive tasklets look up services under the array lock.
+	 * Keep IRQs disabled when a store reacquires it after allocation.
+	 */
+	xa_init_flags(&node->servers, XA_FLAGS_LOCK_IRQ);
 
 	if (xa_store(&nodes, node_id, node, GFP_ATOMIC)) {
 		kfree(node);
@@ -134,22 +137,22 @@ int qrtr_get_service_id(unsigned int node_id, unsigned int port_id)
 {
 	struct qrtr_server *srv;
 	struct qrtr_node *node;
-	unsigned long index;
+	unsigned long index, flags;
 	unsigned int svc_id;
 
 	node = xa_load(&nodes, node_id);
 	if (!node)
 		return -EINVAL;
 
-	xa_lock(&node->servers);
+	xa_lock_irqsave(&node->servers, flags);
 	xa_for_each(&node->servers, index, srv) {
 		if (srv->node == node_id && srv->port == port_id) {
 			svc_id = srv->service;
-			xa_unlock(&node->servers);
+			xa_unlock_irqrestore(&node->servers, flags);
 			return svc_id;
 		}
 	}
-	xa_unlock(&node->servers);
+	xa_unlock_irqrestore(&node->servers, flags);
 
 	return -EINVAL;
 }
@@ -321,7 +324,7 @@ static struct qrtr_server *server_add(unsigned int service,
 	srv->port = port;
 
 	/* Delete the old server on the same port */
-	old = xa_store(&node->servers, port, srv, GFP_KERNEL);
+	old = xa_store_irq(&node->servers, port, srv, GFP_KERNEL);
 	if (old) {
 		if (xa_is_err(old)) {
 			pr_err("failed to add server [0x%x:0x%x] ret:%d\n",
