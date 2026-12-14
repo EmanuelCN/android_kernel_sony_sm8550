@@ -506,7 +506,7 @@ static int qpnp_tm_get_critical_trip_temp(struct qpnp_tm_chip *chip)
 
 	for (i = 0; i < thermal_zone_get_num_trips(chip->tz_dev); i++) {
 
-		ret = thermal_zone_get_trip(chip->tz_dev, i, &trip);
+		ret = __thermal_zone_get_trip(chip->tz_dev, i, &trip);
 		if (ret)
 			continue;
 
@@ -529,7 +529,7 @@ static int qpnp_tm_temp_dac_update_trip_temps(struct qpnp_tm_chip *chip)
 		return 0;
 
 	for (i = 0; i < ntrips; i++) {
-		ret = thermal_zone_get_trip(chip->tz_dev, i, &trip);
+		ret = __thermal_zone_get_trip(chip->tz_dev, i, &trip);
 		if (ret < 0)
 			return ret;
 
@@ -580,7 +580,7 @@ static int qpnp_tm_temp_lite_update_trip_temps(struct qpnp_tm_chip *chip)
 		return 0;
 
 	for (i = 0; i < ntrips; i++) {
-		ret = thermal_zone_get_trip(chip->tz_dev, i, &trip);
+		ret = __thermal_zone_get_trip(chip->tz_dev, i, &trip);
 		if (ret < 0)
 			return ret;
 
@@ -642,6 +642,8 @@ static int qpnp_tm_init(struct qpnp_tm_chip *chip)
 	u8 reg = 0;
 	int crit_temp;
 
+	/* Serialize trip reads and programming with set_trip_temp(). */
+	mutex_lock(&chip->tz_dev->lock);
 	mutex_lock(&chip->lock);
 
 	ret = qpnp_tm_read(chip, QPNP_TM_REG_SHUTDOWN_CTRL1, &reg);
@@ -672,12 +674,7 @@ static int qpnp_tm_init(struct qpnp_tm_chip *chip)
 		if (ret < 0)
 			goto out;
 	} else {
-		mutex_unlock(&chip->lock);
-
 		crit_temp = qpnp_tm_get_critical_trip_temp(chip);
-
-		mutex_lock(&chip->lock);
-
 		ret = qpnp_tm_update_critical_trip_temp(chip, crit_temp);
 		if (ret < 0)
 			goto out;
@@ -691,6 +688,7 @@ static int qpnp_tm_init(struct qpnp_tm_chip *chip)
 
 out:
 	mutex_unlock(&chip->lock);
+	mutex_unlock(&chip->tz_dev->lock);
 	return ret;
 }
 
