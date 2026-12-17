@@ -1081,6 +1081,10 @@ struct file *dentry_open(const struct path *path, int flags,
 	/* We must always pass in a valid mount pointer. */
 	BUG_ON(!path->mnt);
 
+	/* ANDROID: pre-6.14 API compat, see __FMODE_NONOTIFY in <linux/fs.h> */
+	if (unlikely(flags & __FMODE_NONOTIFY))
+		return dentry_open_nonotify(path, flags & ~__FMODE_NONOTIFY, cred);
+
 	f = alloc_empty_file(flags, cred);
 	if (!IS_ERR(f)) {
 		error = vfs_open(path, f);

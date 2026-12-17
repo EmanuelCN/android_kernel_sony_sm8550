@@ -3799,6 +3799,22 @@ int __init list_bdev_fs_names(char *buf, size_t size);
 
 #define __FMODE_EXEC		((__force int) FMODE_EXEC)
 
+/*
+ * ANDROID: dentry_open() compat flag for out-of-tree code written against the
+ * pre-6.14 API (KernelSU's ksu_filp_open_nonotify() selects
+ * "dentry_open(path, flags | __FMODE_NONOTIFY, cred)" by LINUX_VERSION_CODE).
+ * Upstream removed the __FMODE_NONOTIFY open-flag kludge in favour of
+ * dentry_open_nonotify(); here it survives only as a kernel-internal carrier
+ * bit that dentry_open() translates into dentry_open_nonotify() and strips
+ * from f_flags. It is no longer FMODE_NONOTIFY's bit (bit 26 becomes
+ * O_EMPTYPATH) and it is not an O_* flag on any architecture: open(2),
+ * openat2(2), F_SETFL and fanotify_init() only let VALID_OPEN_FLAGS bits into
+ * f_flags, so userspace can never set it. OPEN_FMODE() and
+ * build_open_flags() do not know about it. fcntl_init() enforces that it
+ * never aliases an open-flag bit.
+ */
+#define __FMODE_NONOTIFY	(1 << 29)
+
 #define ACC_MODE(x) ("\004\002\006\006"[(x)&O_ACCMODE])
 #define OPEN_FMODE(flag) ((__force fmode_t)((flag + 1) & O_ACCMODE))
 
