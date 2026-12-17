@@ -1455,7 +1455,18 @@ static int move_data_block(struct inode *inode, block_t bidx,
 		goto up_out;
 	}
 
-	efolio = f2fs_filemap_get_folio(META_MAPPING(fio.sbi), newaddr,
+	/*
+	 * If newaddr is in a sequential zone, it must be written once it is
+	 * allocated, otherwise it leaves a hole in the zone, and the following
+	 * write to the zone will fail as an unaligned write, so don't fail
+	 * here.
+	 */
+	if (f2fs_is_sequential_zone_area(fio.sbi, newaddr))
+		efolio = __filemap_get_folio(META_MAPPING(fio.sbi), newaddr,
+					FGP_LOCK | FGP_CREAT,
+					GFP_NOFS | __GFP_NOFAIL);
+	else
+		efolio = f2fs_filemap_get_folio(META_MAPPING(fio.sbi), newaddr,
 					FGP_LOCK | FGP_CREAT, GFP_NOFS);
 	if (IS_ERR(efolio)) {
 		err = PTR_ERR(efolio);
