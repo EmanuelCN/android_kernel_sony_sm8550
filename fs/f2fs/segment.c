@@ -2844,13 +2844,7 @@ void f2fs_update_meta_page(struct f2fs_sb_info *sbi,
 {
 	struct folio *folio;
 
-	if (!f2fs_sb_has_packed_ssa(sbi))
-		folio = f2fs_grab_meta_folio(sbi, blk_addr);
-	else
-		folio = f2fs_get_meta_folio_retry(sbi, blk_addr);
-
-	if (IS_ERR(folio))
-		return;
+	folio = f2fs_grab_meta_folio(sbi, blk_addr);
 
 	memcpy(folio_address(folio), src, F2FS_BLKSIZE(sbi));
 	folio_mark_dirty(folio);
