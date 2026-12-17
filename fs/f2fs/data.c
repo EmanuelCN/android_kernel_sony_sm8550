@@ -42,6 +42,7 @@ static struct bio_set f2fs_bioset;
 
 struct f2fs_bio {
 	struct work_struct work;
+	unsigned int entry_cnt;
 	struct bio bio;
 };
 
@@ -429,7 +430,9 @@ static void f2fs_write_end_io(struct bio *bio)
 
 	sbi = bio->bi_private;
 
-	if (in_atomic() && bio->bi_iter.bi_size > sbi->max_atc_write_bio_size) {
+	if (in_atomic() && (bio->bi_iter.bi_size > sbi->max_atc_write_bio_size ||
+			container_of(bio, struct f2fs_bio, bio)->entry_cnt >
+					sbi->max_atc_write_bio_entry_cnt)) {
 		struct work_struct *w;
 
 		w = &container_of(bio, struct f2fs_bio, bio)->work;
@@ -546,6 +549,7 @@ static struct bio *__bio_alloc(struct f2fs_io_info *fio, int npages)
 		bio->bi_private = sbi;
 		bio->bi_write_hint = f2fs_io_type_to_rw_hint(sbi,
 						fio->type, fio->temp);
+		container_of(bio, struct f2fs_bio, bio)->entry_cnt = 0;
 	}
 	iostat_alloc_and_bind_ctx(sbi, bio, NULL);
 
@@ -1152,6 +1156,8 @@ alloc_new:
 		__submit_merged_bio(io);
 		goto alloc_new;
 	}
+
+	container_of(io->bio, struct f2fs_bio, bio)->entry_cnt++;
 
 	if (fio->io_wbc)
 		wbc_account_cgroup_owner(fio->io_wbc, fio->folio,
