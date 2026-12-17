@@ -116,9 +116,20 @@ int fuse_open_backing(struct fuse_bpf_args *fa,
 	if (retval)
 		return retval;
 
-	backing_file = dentry_open(&fd->backing_path,
-				   foi->flags,
-				   current_cred());
+	/*
+	 * Before ebe559609d78 ("fs: get rid of __FMODE_NONOTIFY kludge") the
+	 * user file's f_flags carried __FMODE_NONOTIFY into foi->flags, so the
+	 * backing file of e.g. a fanotify event fd did not generate events.
+	 * Inherit it from f_mode explicitly, like backing_file_open() does.
+	 */
+	if (file->f_mode & FMODE_NONOTIFY)
+		backing_file = dentry_open_nonotify(&fd->backing_path,
+						    foi->flags,
+						    current_cred());
+	else
+		backing_file = dentry_open(&fd->backing_path,
+					   foi->flags,
+					   current_cred());
 
 	if (IS_ERR(backing_file)) {
 		fuse_file_free(ff);
