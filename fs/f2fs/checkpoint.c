@@ -474,7 +474,8 @@ continue_unlock:
 			if (!__f2fs_write_meta_folio(folio, &wbc,
 						io_type)) {
 				folio_unlock(folio);
-				break;
+				folio_batch_release(&fbatch);
+				goto stop;
 			}
 			nwritten += folio_nr_pages(folio);
 			next = folio->index + folio_nr_pages(folio);
@@ -483,6 +484,9 @@ continue_unlock:
 		}
 		folio_batch_release(&fbatch);
 		cond_resched();
+
+		if (unlikely(nwritten >= nr_to_write))
+			break;
 	}
 stop:
 	if (nwritten)
