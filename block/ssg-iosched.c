@@ -28,7 +28,6 @@
 #include "blk-mq-debugfs.h"
 #include "blk-mq-sched.h"
 #include "ssg.h"
-#include "blk-stat.h"
 
 #define MAX_ASYNC_WRITE_RQS	8
 
@@ -360,31 +359,12 @@ static struct request *ssg_dispatch_request(struct blk_mq_hw_ctx *hctx)
 {
 	struct ssg_data *ssg = hctx->queue->elevator->elevator_data;
 	struct request *rq;
-	struct ssg_request_info *rqi;
 
 	spin_lock(&ssg->lock);
 	rq = __ssg_dispatch_request(ssg);
 	spin_unlock(&ssg->lock);
 
-	rqi = ssg_rq_info(ssg, rq);
-	if (likely(rqi)) {
-		rqi->sector = blk_rq_pos(rq);
-		rqi->data_size = blk_rq_bytes(rq);
-	}
-
 	return rq;
-}
-
-static void ssg_completed_request(struct request *rq, u64 now)
-{
-	struct ssg_data *ssg = rq->q->elevator->elevator_data;
-	struct ssg_request_info *rqi;
-
-	rqi = ssg_rq_info(ssg, rq);
-	if (likely(rqi && rqi->sector == blk_rq_pos(rq))) {
-		ssg_stat_account_io_done(ssg, rq, rqi->data_size, now);
-
-	}
 }
 
 static void ssg_set_shallow_depth(struct ssg_data *ssg, struct blk_mq_tags *tags)
@@ -526,11 +506,6 @@ static void ssg_exit_queue(struct elevator_queue *e)
 
 	ssg_blkcg_deactivate(ssg->queue);
 
-	ssg_stat_exit(ssg);
-
-
-	blk_stat_disable_accounting(ssg->queue);
-
 	kfree(ssg->rq_info);
 	kfree(ssg);
 }
@@ -583,19 +558,13 @@ static int ssg_init_queue(struct request_queue *q, struct elevator_type *e)
 	spin_lock_init(&ssg->lock);
 	INIT_LIST_HEAD(&ssg->dispatch);
 
-	ret = ssg_stat_init(ssg);
-	if (ret)
-		goto free_ssg;
 	ret = ssg_blkcg_activate(q);
 	if (ret)
-		goto free_stats;
+		goto free_ssg;
 
 	q->elevator = eq;
-	blk_stat_enable_accounting(q);
 	return 0;
 
-free_stats:
-	ssg_stat_exit(ssg);
 free_ssg:
 	kfree(ssg->rq_info);
 	kfree(ssg);
@@ -811,8 +780,6 @@ STORE_FUNCTION(ssg_front_merges_store, &ssg->front_merges, 0, 1, 0);
 	__ATTR(name, 0644, ssg_##name##_show, ssg_##name##_store)
 #define SSG_ATTR_RO(name) \
 	__ATTR(name, 0444, ssg_##name##_show, NULL)
-#define SSG_STAT_ATTR_RO(name) \
-	__ATTR(name, 0444, ssg_stat_##name##_show, NULL)
 
 static struct elv_fs_entry ssg_attrs[] = {
 	SSG_ATTR(read_expire),
@@ -824,14 +791,6 @@ static struct elv_fs_entry ssg_attrs[] = {
 	SSG_ATTR_RO(tgroup_shallow_depth),
 	SSG_ATTR_RO(async_write_shallow_depth),
 
-	SSG_STAT_ATTR_RO(read_latency),
-	SSG_STAT_ATTR_RO(write_latency),
-	SSG_STAT_ATTR_RO(flush_latency),
-	SSG_STAT_ATTR_RO(discard_latency),
-	SSG_STAT_ATTR_RO(inflight),
-	SSG_STAT_ATTR_RO(rqs_info),
-
-
 	__ATTR_NULL
 };
 
@@ -839,7 +798,6 @@ static struct elevator_type ssg_iosched = {
 	.ops = {
 		.insert_requests = ssg_insert_requests,
 		.dispatch_request = ssg_dispatch_request,
-		.completed_request = ssg_completed_request,
 		.prepare_request = ssg_prepare_request,
 		.finish_request = ssg_finish_request,
 #ifdef CONFIG_MQ_IOSCHED_SSG_CGROUP

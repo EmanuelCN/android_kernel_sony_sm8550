@@ -35,8 +35,6 @@ struct ssg_request_info {
 	pid_t tgid;
 
 	int rq_type;
-	sector_t sector;
-	unsigned int data_size;
 	u8 io_class;
 	bool async_write;
 
@@ -91,11 +89,6 @@ struct ssg_data {
 	struct ssg_request_info *rq_info;
 	unsigned int nr_rq_info;
 
-	/*
-	 * Statistics
-	 */
-	void __percpu *stats;
-
 	spinlock_t lock;
 	struct list_head dispatch;
 
@@ -104,18 +97,6 @@ struct ssg_data {
 	 */
 	void *wb_data;
 };
-
-/* ssg-stat.c */
-extern int ssg_stat_init(struct ssg_data *ssg);
-extern void ssg_stat_exit(struct ssg_data *ssg);
-extern void ssg_stat_account_io_done(struct ssg_data *ssg,
-		struct request *rq, unsigned int data_size, u64 now);
-extern ssize_t ssg_stat_read_latency_show(struct elevator_queue *e, char *page);
-extern ssize_t ssg_stat_write_latency_show(struct elevator_queue *e, char *page);
-extern ssize_t ssg_stat_flush_latency_show(struct elevator_queue *e, char *page);
-extern ssize_t ssg_stat_discard_latency_show(struct elevator_queue *e, char *page);
-extern ssize_t ssg_stat_inflight_show(struct elevator_queue *e, char *page);
-extern ssize_t ssg_stat_rqs_info_show(struct elevator_queue *e, char *page);
 
 /* ssg-cgroup.c */
 #if IS_ENABLED(CONFIG_MQ_IOSCHED_SSG_CGROUP)
