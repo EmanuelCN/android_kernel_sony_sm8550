@@ -219,7 +219,7 @@ static bool erofs_workgroup_get(struct erofs_workgroup *grp)
 		return true;
 
 	spin_lock(&grp->lockref.lock);
-	if (__lockref_is_dead(&grp->lockref)) {
+	if (lockref_is_dead(&grp->lockref)) {
 		spin_unlock(&grp->lockref.lock);
 		return false;
 	}
@@ -289,7 +289,7 @@ void erofs_workgroup_put(struct erofs_workgroup *grp)
 	if (lockref_put_or_lock(&grp->lockref))
 		return;
 
-	DBG_BUGON(__lockref_is_dead(&grp->lockref));
+	DBG_BUGON(lockref_is_dead(&grp->lockref));
 	if (grp->lockref.count == 1)
 		atomic_long_inc(&erofs_global_shrink_cnt);
 	--grp->lockref.count;

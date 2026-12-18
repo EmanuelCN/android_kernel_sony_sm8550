@@ -477,55 +477,21 @@ void abort_creds(struct cred *new)
 }
 EXPORT_SYMBOL(abort_creds);
 
-/**
- * override_creds - Override the current process's subjective credentials
- * @new: The credentials to be assigned
- *
- * Install a set of temporary override subjective credentials on the current
- * process, returning the old set for later reversion.
- */
-const struct cred *override_creds(const struct cred *new)
+const struct cred *override_creds(const struct cred *override_cred)
 {
-	const struct cred *old = current->cred;
+	const struct cred *old = rcu_replace_pointer(current->cred, override_cred, 1);
 
-	kdebug("override_creds(%p{%ld})", new,
-	       atomic_long_read(&new->usage));
-
-	/*
-	 * NOTE! This uses 'get_new_cred()' rather than 'get_cred()'.
-	 *
-	 * That means that we do not clear the 'non_rcu' flag, since
-	 * we are only installing the cred into the thread-synchronous
-	 * '->cred' pointer, not the '->real_cred' pointer that is
-	 * visible to other threads under RCU.
-	 */
-	get_new_cred((struct cred *)new);
-	rcu_assign_pointer(current->cred, new);
-	trace_android_rvh_override_creds(current, new);
-
-	kdebug("override_creds() = %p{%ld}", old,
-	       atomic_long_read(&old->usage));
+	trace_android_rvh_override_creds(current, override_cred);
 	return old;
 }
 EXPORT_SYMBOL_NS(override_creds, ANDROID_GKI_VFS_EXPORT_ONLY);
 
-/**
- * revert_creds - Revert a temporary subjective credentials override
- * @old: The credentials to be restored
- *
- * Revert a temporary set of override subjective credentials to an old set,
- * discarding the override set.
- */
-void revert_creds(const struct cred *old)
+const struct cred *revert_creds(const struct cred *revert_cred)
 {
-	const struct cred *override = current->cred;
+	const struct cred *override_cred = rcu_replace_pointer(current->cred, revert_cred, 1);
 
-	kdebug("revert_creds(%p{%ld})", old,
-	       atomic_long_read(&old->usage));
-
-	rcu_assign_pointer(current->cred, old);
-	trace_android_rvh_revert_creds(current, old);
-	put_cred(override);
+	trace_android_rvh_revert_creds(current, revert_cred);
+	return override_cred;
 }
 EXPORT_SYMBOL_NS(revert_creds, ANDROID_GKI_VFS_EXPORT_ONLY);
 

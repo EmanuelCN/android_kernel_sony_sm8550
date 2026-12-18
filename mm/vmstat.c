@@ -1272,6 +1272,7 @@ const char * const vmstat_text[] = {
 #ifdef CONFIG_HUGETLB_PAGE
 	"nr_hugetlb",
 #endif
+	"nr_kernel_file_pages",
 
 	/* enum writeback_stat_item counters */
 	"nr_dirty_threshold",

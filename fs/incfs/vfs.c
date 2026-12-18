@@ -31,13 +31,14 @@
 
 static int incfs_remount_fs(struct super_block *sb, int *flags, char *data);
 
-static int dentry_revalidate(struct dentry *dentry, unsigned int flags);
+static int dentry_revalidate(struct inode *dir, const struct qstr *name,
+		struct dentry *dentry, unsigned int flags);
 static void dentry_release(struct dentry *d);
 
 static int iterate_incfs_dir(struct file *file, struct dir_context *ctx);
 static struct dentry *dir_lookup(struct inode *dir_inode,
 		struct dentry *dentry, unsigned int flags);
-static int dir_mkdir(struct mnt_idmap *idmap, struct inode *dir,
+static struct dentry *dir_mkdir(struct mnt_idmap *idmap, struct inode *dir,
 		     struct dentry *dentry, umode_t mode);
 static int dir_unlink(struct inode *dir, struct dentry *dentry);
 static int dir_link(struct dentry *old_dentry, struct inode *dir,
@@ -57,7 +58,7 @@ static long incfs_compat_ioctl(struct file *file, unsigned int cmd,
 			 unsigned long arg);
 #endif
 
-static struct inode *alloc_inode(struct super_block *sb);
+static struct inode *incfs_alloc_inode(struct super_block *sb);
 static void free_inode(struct inode *inode);
 static void evict_inode(struct inode *inode);
 
@@ -78,7 +79,7 @@ static int show_options(struct seq_file *, struct dentry *);
 static const struct super_operations incfs_super_ops = {
 	.statfs = simple_statfs,
 	.remount_fs = incfs_remount_fs,
-	.alloc_inode	= alloc_inode,
+	.alloc_inode	= incfs_alloc_inode,
 	.destroy_inode	= free_inode,
 	.evict_inode = evict_inode,
 	.show_options = show_options
@@ -473,7 +474,6 @@ static struct dentry *open_or_create_special_dir(struct dentry *backing_dir,
 {
 	struct dentry *index_dentry;
 	struct inode *backing_inode = d_inode(backing_dir);
-	int err = 0;
 
 	index_dentry = incfs_lookup_dentry(backing_dir, name);
 	if (!index_dentry) {
@@ -488,13 +488,13 @@ static struct dentry *open_or_create_special_dir(struct dentry *backing_dir,
 
 	/* Index needs to be created. */
 	inode_lock_nested(backing_inode, I_MUTEX_PARENT);
-	err = vfs_mkdir(&nop_mnt_idmap, backing_inode, index_dentry, 0777);
+	/* vfs_mkdir() consumes index_dentry on error */
+	index_dentry = vfs_mkdir(&nop_mnt_idmap, backing_inode, index_dentry,
+				 0777, NULL);
 	inode_unlock(backing_inode);
 
-	if (err) {
-		dput(index_dentry);
-		return ERR_PTR(err);
-	}
+	if (IS_ERR(index_dentry))
+		return index_dentry;
 
 	if (!d_really_is_positive(index_dentry) ||
 		unlikely(d_unhashed(index_dentry))) {
@@ -676,7 +676,7 @@ static int incfs_rmdir(struct dentry *dentry)
 	int error = 0;
 
 	inode_lock_nested(pinode, I_MUTEX_PARENT);
-	error = vfs_rmdir(&nop_mnt_idmap, pinode, dentry);
+	error = vfs_rmdir(&nop_mnt_idmap, pinode, dentry, NULL);
 	inode_unlock(pinode);
 
 	dput(parent_dentry);
@@ -698,8 +698,7 @@ static void notify_unlink(struct dentry *dentry, const char *file_id_str,
 	if (take_lock)
 		dir = incfs_lookup_dentry(root, special_directory);
 	else
-		dir = lookup_one_len(special_directory, root,
-				     strlen(special_directory));
+		dir = lookup_noperm(&QSTR(special_directory), root);
 
 	if (IS_ERR(dir)) {
 		error = PTR_ERR(dir);
@@ -737,7 +736,7 @@ static void handle_file_completed(struct file *f, struct data_file *df)
 	struct mount_info *mi = df->df_mount_info;
 	char *file_id_str = NULL;
 	struct dentry *incomplete_file_dentry = NULL;
-	const struct cred *old_cred = override_creds(mi->mi_owner);
+	const struct cred *old_cred = override_creds(get_new_cred(mi->mi_owner));
 	int error;
 
 	/* Truncate file to remove any preallocated space */
@@ -784,7 +783,7 @@ static void handle_file_completed(struct file *f, struct data_file *df)
 out:
 	dput(incomplete_file_dentry);
 	kfree(file_id_str);
-	revert_creds(old_cred);
+	put_cred(revert_creds(old_cred));
 }
 
 static long ioctl_fill_blocks(struct file *f, void __user *arg)
@@ -1092,7 +1091,7 @@ out:
 	return ERR_PTR(err);
 }
 
-static int dir_mkdir(struct mnt_idmap *idmap, struct inode *dir, struct dentry *dentry, umode_t mode)
+static struct dentry *dir_mkdir(struct mnt_idmap *idmap, struct inode *dir, struct dentry *dentry, umode_t mode)
 {
 	struct mount_info *mi = get_mount_info(dir->i_sb);
 	struct inode_info *dir_node = get_incfs_node(dir);
@@ -1102,11 +1101,11 @@ static int dir_mkdir(struct mnt_idmap *idmap, struct inode *dir, struct dentry *
 
 
 	if (!mi || !dir_node || !dir_node->n_backing_inode)
-		return -EBADF;
+		return ERR_PTR(-EBADF);
 
 	err = mutex_lock_interruptible(&mi->mi_dir_struct_mutex);
 	if (err)
-		return err;
+		return ERR_PTR(err);
 
 	get_incfs_backing_path(dentry, &backing_path);
 	backing_dentry = backing_path.dentry;
@@ -1128,9 +1127,18 @@ static int dir_mkdir(struct mnt_idmap *idmap, struct inode *dir, struct dentry *
 		goto out;
 	}
 	inode_lock_nested(dir_node->n_backing_inode, I_MUTEX_PARENT);
-	err = vfs_mkdir(idmap, dir_node->n_backing_inode, backing_dentry, mode | 0222);
+	/*
+	 * vfs_mkdir() consumes the backing_path reference to backing_dentry: on
+	 * error it is dropped, otherwise the returned dentry replaces it.
+	 */
+	backing_dentry = vfs_mkdir(idmap, dir_node->n_backing_inode,
+				   backing_dentry, mode | 0222, NULL);
 	inode_unlock(dir_node->n_backing_inode);
-	if (!err) {
+	if (IS_ERR(backing_dentry)) {
+		err = PTR_ERR(backing_dentry);
+		backing_path.dentry = NULL;
+	} else {
+		backing_path.dentry = backing_dentry;
 		struct inode *inode = NULL;
 
 		if (d_really_is_negative(backing_dentry) ||
@@ -1156,7 +1164,7 @@ path_err:
 	mutex_unlock(&mi->mi_dir_struct_mutex);
 	if (err)
 		pr_debug("incfs: %s err:%d\n", __func__, err);
-	return err;
+	return ERR_PTR(err);
 }
 
 /*
@@ -1435,6 +1443,10 @@ static int dir_rename(struct inode *old_dir, struct dentry *old_dentry,
 	}
 
 	trap = lock_rename(backing_old_dir_dentry, backing_new_dir_dentry);
+	if (IS_ERR(trap)) {
+		error = PTR_ERR(trap);
+		goto out;
+	}
 
 	if (trap == backing_old_dentry) {
 		error = -EINVAL;
@@ -1445,13 +1457,12 @@ static int dir_rename(struct inode *old_dir, struct dentry *old_dentry,
 		goto unlock_out;
 	}
 
-	rd.old_dir	= d_inode(backing_old_dir_dentry);
+	rd.old_parent	= backing_old_dir_dentry;
 	rd.old_dentry	= backing_old_dentry;
-	rd.new_dir	= d_inode(backing_new_dir_dentry);
+	rd.new_parent	= backing_new_dir_dentry;
 	rd.new_dentry	= backing_new_dentry;
 	rd.flags	= flags;
-	rd.old_mnt_idmap = &nop_mnt_idmap;
-	rd.new_mnt_idmap = &nop_mnt_idmap;
+	rd.mnt_idmap = &nop_mnt_idmap;
 	rd.delegated_inode = NULL;
 
 	error = vfs_rename(&rd);
@@ -1500,9 +1511,9 @@ static int file_open(struct inode *inode, struct file *file)
 	if (!backing_path.dentry)
 		return -EBADF;
 
-	old_cred = override_creds(mi->mi_owner);
+	old_cred = override_creds(get_new_cred(mi->mi_owner));
 	backing_file = dentry_open(&backing_path, flags, current_cred());
-	revert_creds(old_cred);
+	put_cred(revert_creds(old_cred));
 	path_put(&backing_path);
 
 	if (IS_ERR(backing_file)) {
@@ -1573,7 +1584,8 @@ static int file_release(struct inode *inode, struct file *file)
 	return 0;
 }
 
-static int dentry_revalidate(struct dentry *d, unsigned int flags)
+static int dentry_revalidate(struct inode *dir, const struct qstr *name,
+			     struct dentry *d, unsigned int flags)
 {
 	struct path backing_path = {};
 	struct inode_info *info = get_incfs_node(d_inode(d));
@@ -1599,8 +1611,16 @@ static int dentry_revalidate(struct dentry *d, unsigned int flags)
 	}
 
 	if (backing_dentry->d_flags & DCACHE_OP_REVALIDATE) {
-		result = backing_dentry->d_op->d_revalidate(backing_dentry,
-				flags);
+		struct inode_info *dir_info = get_incfs_node(dir);
+		struct inode *backing_dir = dir_info ? dir_info->n_backing_inode : NULL;
+		struct name_snapshot n;
+
+		if (!backing_dir)
+			goto out;
+		take_dentry_name_snapshot(&n, backing_dentry);
+		result = backing_dentry->d_op->d_revalidate(backing_dir,
+			&n.name, backing_dentry, flags);
+		release_dentry_name_snapshot(&n);
 	} else
 		result = 1;
 
@@ -1619,7 +1639,7 @@ static void dentry_release(struct dentry *d)
 	d->d_fsdata = NULL;
 }
 
-static struct inode *alloc_inode(struct super_block *sb)
+static struct inode *incfs_alloc_inode(struct super_block *sb)
 {
 	struct inode_info *node = kzalloc(sizeof(*node), GFP_NOFS);
 
@@ -1837,7 +1857,7 @@ struct dentry *incfs_mount_fs(struct file_system_type *type, int flags,
 		return ERR_CAST(sb);
 
 	sb->s_op = &incfs_super_ops;
-	sb->s_d_op = &incfs_dentry_ops;
+	set_default_d_op(sb, &incfs_dentry_ops);
 	sb->s_flags |= S_NOATIME;
 	sb->s_magic = INCFS_MAGIC_NUMBER;
 	sb->s_time_gran = 1;
@@ -1996,11 +2016,11 @@ void incfs_kill_sb(struct super_block *sb)
 		if (dinode) {
 			if (mi->mi_index_dir && mi->mi_index_free)
 				vfs_rmdir(&nop_mnt_idmap, dinode,
-					  mi->mi_index_dir);
+					  mi->mi_index_dir, NULL);
 
 			if (mi->mi_incomplete_dir && mi->mi_incomplete_free)
 				vfs_rmdir(&nop_mnt_idmap, dinode,
-					  mi->mi_incomplete_dir);
+					  mi->mi_incomplete_dir, NULL);
 		}
 
 		incfs_free_mount_info(mi);

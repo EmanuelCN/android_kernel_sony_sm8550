@@ -51,7 +51,6 @@
 #include <linux/sched/signal.h>
 #include <linux/fs.h>
 #include <linux/file.h>
-#include <linux/fdtable.h>
 #include <linux/mm.h>
 #include <linux/mman.h>
 #include <linux/percpu.h>
@@ -448,7 +447,7 @@ static void io_prep_async_work(struct io_kiocb *req)
 
 		/* don't serialize this request if the fs doesn't need it */
 		if (should_hash && (req->file->f_flags & O_DIRECT) &&
-		    (req->file->f_mode & FMODE_DIO_PARALLEL_WRITE))
+		    (req->file->f_op->fop_flags & FOP_DIO_PARALLEL_WRITE))
 			should_hash = false;
 		if (should_hash || (ctx->flags & IORING_SETUP_IOPOLL))
 			io_wq_hash_work(&req->work, file_inode(req->file));
@@ -1920,7 +1919,7 @@ static inline int __io_issue_sqe(struct io_kiocb *req,
 
 	if (unlikely(req->flags & REQ_ISSUE_SLOW_FLAGS)) {
 		if ((req->flags & REQ_F_CREDS) && req->creds != current_cred())
-			creds = override_creds(req->creds);
+			creds = override_creds(get_new_cred(req->creds));
 		if (req->flags & REQ_F_ARM_LTIMEOUT)
 			link = __io_prep_linked_timeout(req);
 	}
@@ -1935,7 +1934,7 @@ static inline int __io_issue_sqe(struct io_kiocb *req,
 
 	if (unlikely(creds || link)) {
 		if (creds)
-			revert_creds(creds);
+			put_cred(revert_creds(creds));
 		if (link)
 			io_queue_linked_timeout(link);
 	}

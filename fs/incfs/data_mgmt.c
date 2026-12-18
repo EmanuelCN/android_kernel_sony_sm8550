@@ -207,7 +207,7 @@ struct dentry *incfs_lookup_dentry(struct dentry *parent, const char *name)
 
 	inode = d_inode(parent);
 	inode_lock_nested(inode, I_MUTEX_PARENT);
-	result = lookup_one_len(name, parent, strlen(name));
+	result = lookup_noperm(&QSTR(name), parent);
 	inode_unlock(inode);
 
 	if (IS_ERR(result))
@@ -247,10 +247,10 @@ static struct data_file *handle_mapped_file(struct mount_info *mi,
 		.dentry = index_file_dentry
 	};
 
-	old_cred = override_creds(mi->mi_owner);
+	old_cred = override_creds(get_new_cred(mi->mi_owner));
 	bf = dentry_open(&path, O_RDWR | O_NOATIME | O_LARGEFILE,
 			 current_cred());
-	revert_creds(old_cred);
+	put_cred(revert_creds(old_cred));
 
 	if (IS_ERR(bf)) {
 		result = ERR_CAST(bf);

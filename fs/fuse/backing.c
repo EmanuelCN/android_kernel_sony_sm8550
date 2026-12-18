@@ -116,9 +116,20 @@ int fuse_open_backing(struct fuse_bpf_args *fa,
 	if (retval)
 		return retval;
 
-	backing_file = dentry_open(&fd->backing_path,
-				   foi->flags,
-				   current_cred());
+	/*
+	 * Before ebe559609d78 ("fs: get rid of __FMODE_NONOTIFY kludge") the
+	 * user file's f_flags carried __FMODE_NONOTIFY into foi->flags, so the
+	 * backing file of e.g. a fanotify event fd did not generate events.
+	 * Inherit it from f_mode explicitly, like backing_file_open() does.
+	 */
+	if (file->f_mode & FMODE_NONOTIFY)
+		backing_file = dentry_open_nonotify(&fd->backing_path,
+						    foi->flags,
+						    current_cred());
+	else
+		backing_file = dentry_open(&fd->backing_path,
+					   foi->flags,
+					   current_cred());
 
 	if (IS_ERR(backing_file)) {
 		fuse_file_free(ff);
@@ -227,9 +238,9 @@ int fuse_create_open_backing(
 		return -EIO;
 
 	inode_lock_nested(dir_fuse_inode->backing_inode, I_MUTEX_PARENT);
-	backing_dentry = lookup_one_len(fa->in_args[1].value,
-					dir_fuse_dentry->backing_path.dentry,
-					strlen(fa->in_args[1].value));
+	backing_dentry = lookup_one(&nop_mnt_idmap,
+				    &QSTR(fa->in_args[1].value),
+				    dir_fuse_dentry->backing_path.dentry);
 
 	if (IS_ERR(backing_dentry)) {
 		inode_unlock(dir_fuse_inode->backing_inode);
@@ -242,8 +253,7 @@ int fuse_create_open_backing(
 		goto out;
 	}
 
-	err = vfs_create(&nop_mnt_idmap, dir_fuse_inode->backing_inode,
-			 backing_dentry, fci->mode, true);
+	err = vfs_create(&nop_mnt_idmap, backing_dentry, fci->mode, NULL);
 	inode_unlock(dir_fuse_inode->backing_inode);
 	if (err)
 		goto out;
@@ -488,8 +498,8 @@ int fuse_copy_file_range_backing(struct fuse_bpf_args *fa, struct file *file_in,
 		return vfs_copy_file_range(backing_file_in, fci->off_in, backing_file_out,
 					   fci->off_out, fci->len, fci->flags);
 	else
-		return generic_copy_file_range(file_in, pos_in, file_out, pos_out, len,
-					       flags);
+		return splice_copy_file_range(file_in, pos_in, file_out, pos_out,
+					      len);
 }
 
 void *fuse_copy_file_range_finalize(struct fuse_bpf_args *fa, struct file *file_in, loff_t pos_in,
@@ -770,12 +780,8 @@ static void fuse_bpf_aio_cleanup_handler(struct fuse_bpf_aio_req *aio_req)
 	struct kiocb *iocb = &aio_req->iocb;
 	struct kiocb *iocb_orig = aio_req->iocb_orig;
 
-	if (iocb->ki_flags & IOCB_WRITE) {
-		__sb_writers_acquired(file_inode(iocb->ki_filp)->i_sb,
-				      SB_FREEZE_WRITE);
-		file_end_write(iocb->ki_filp);
+	if (iocb->ki_flags & IOCB_WRITE)
 		fuse_copyattr(iocb_orig->ki_filp, iocb->ki_filp);
-	}
 	iocb_orig->ki_pos = iocb->ki_pos;
 	fuse_bpf_aio_put(aio_req);
 }
@@ -785,6 +791,9 @@ static void fuse_bpf_aio_rw_complete(struct kiocb *iocb, long res)
 	struct fuse_bpf_aio_req *aio_req =
 		container_of(iocb, struct fuse_bpf_aio_req, iocb);
 	struct kiocb *iocb_orig = aio_req->iocb_orig;
+
+	if (iocb->ki_flags & IOCB_WRITE)
+		kiocb_end_write(iocb);
 
 	fuse_bpf_aio_cleanup_handler(aio_req);
 	iocb_orig->ki_complete(iocb_orig, res);
@@ -936,10 +945,8 @@ int fuse_file_write_iter_backing(struct fuse_bpf_args *fa,
 	fuse_copyattr(file, ff->backing_file);
 
 	if (is_sync_kiocb(iocb)) {
-		file_start_write(ff->backing_file);
 		ret = vfs_iter_write(ff->backing_file, from, &iocb->ki_pos,
 					   iocb_to_rw_flags(iocb->ki_flags, FUSE_BPF_IOCB_MASK));
-		file_end_write(ff->backing_file);
 
 		/* Must reflect change in size of backing file to upper file */
 		if (ret > 0)
@@ -952,8 +959,6 @@ int fuse_file_write_iter_backing(struct fuse_bpf_args *fa,
 		if (!aio_req)
 			goto out;
 
-		file_start_write(ff->backing_file);
-		__sb_writers_release(file_inode(ff->backing_file)->i_sb, SB_FREEZE_WRITE);
 		aio_req->iocb_orig = iocb;
 		kiocb_clone(&aio_req->iocb, iocb, ff->backing_file);
 		aio_req->iocb.ki_complete = fuse_bpf_aio_rw_complete;
@@ -1011,12 +1016,15 @@ ssize_t fuse_splice_write_backing(struct pipe_inode_info *pipe,
 long fuse_backing_ioctl(struct file *file, unsigned int command, unsigned long arg, int flags)
 {
 	struct fuse_file *ff = file->private_data;
+	struct file *backing_file = ff->backing_file;
 	long ret;
 
-	if (flags & FUSE_IOCTL_COMPAT)
+	if (flags & FUSE_IOCTL_COMPAT || !backing_file->f_op->unlocked_ioctl)
+		return -ENOTTY;
+
+	ret = backing_file->f_op->unlocked_ioctl(backing_file, command, arg);
+	if (ret == -ENOIOCTLCMD)
 		ret = -ENOTTY;
-	else
-		ret = vfs_ioctl(ff->backing_file, command, arg);
 
 	return ret;
 }
@@ -1153,8 +1161,8 @@ int fuse_lookup_backing(struct fuse_bpf_args *fa, struct inode *dir,
 	int err;
 
 	inode_lock_nested(dir_backing_inode, I_MUTEX_PARENT);
-	backing_entry = lookup_one_len(entry->d_name.name, dir_backing_entry,
-					strlen(entry->d_name.name));
+	backing_entry = lookup_one(&nop_mnt_idmap, &QSTR(entry->d_name.name),
+				   dir_backing_entry);
 	inode_unlock(dir_backing_inode);
 
 	if (IS_ERR(backing_entry))
@@ -1362,8 +1370,29 @@ int fuse_revalidate_backing(struct dentry *entry, unsigned int flags)
 	}
 	spin_unlock(&backing_entry->d_lock);
 
-	if (unlikely(backing_entry->d_flags & DCACHE_OP_REVALIDATE))
-		return backing_entry->d_op->d_revalidate(backing_entry, flags);
+	if (unlikely(backing_entry->d_flags & DCACHE_OP_REVALIDATE)) {
+		struct dentry *parent;
+		struct inode *dir;
+		struct name_snapshot n;
+		int ret;
+
+		if (flags & LOOKUP_RCU) {
+			parent = READ_ONCE(backing_entry->d_parent);
+			dir = d_inode_rcu(parent);
+			if (!dir)
+				return -ECHILD;
+		} else {
+			parent = dget_parent(backing_entry);
+			dir = d_inode(parent);
+		}
+		take_dentry_name_snapshot(&n, backing_entry);
+		ret = backing_entry->d_op->d_revalidate(dir, &n.name,
+							backing_entry, flags);
+		release_dentry_name_snapshot(&n);
+		if (!(flags & LOOKUP_RCU))
+			dput(parent);
+		return ret;
+	}
 	return 1;
 }
 
@@ -1437,7 +1466,7 @@ int fuse_mknod_backing(
 	if (!IS_POSIXACL(backing_inode))
 		mode &= ~fmi->umask;
 	err = vfs_mknod(&nop_mnt_idmap, backing_inode, backing_path.dentry, mode,
-	                new_decode_dev(fmi->rdev));
+	                new_decode_dev(fmi->rdev), NULL);
 	inode_unlock(backing_inode);
 	if (err)
 		goto out;
@@ -1513,14 +1542,20 @@ int fuse_mkdir_backing(
 	mode = fmi->mode;
 	if (!IS_POSIXACL(dir_backing_inode))
 		mode &= ~fmi->umask;
-	err = vfs_mkdir(&nop_mnt_idmap, dir_backing_inode, backing_path.dentry, mode);
-	if (err)
+	/* vfs_mkdir() consumes the backing_path dentry reference */
+	backing_path.dentry = vfs_mkdir(&nop_mnt_idmap, dir_backing_inode,
+					backing_path.dentry, mode, NULL);
+	if (IS_ERR(backing_path.dentry)) {
+		err = PTR_ERR(backing_path.dentry);
+		backing_path.dentry = NULL;
 		goto out;
+	}
 	if (d_really_is_negative(backing_path.dentry) ||
 		unlikely(d_unhashed(backing_path.dentry))) {
-		struct dentry *d = lookup_one_len(entry->d_name.name,
-					backing_path.dentry->d_parent,
-					entry->d_name.len);
+		struct dentry *d = lookup_one(&nop_mnt_idmap,
+					      &QSTR_LEN(entry->d_name.name,
+							entry->d_name.len),
+					      backing_path.dentry->d_parent);
 
 		if (IS_ERR(d)) {
 			err = PTR_ERR(d);
@@ -1589,7 +1624,7 @@ int fuse_rmdir_backing(
 	backing_inode = d_inode(backing_parent_dentry);
 
 	inode_lock_nested(backing_inode, I_MUTEX_PARENT);
-	err = vfs_rmdir(&nop_mnt_idmap, backing_inode, backing_path.dentry);
+	err = vfs_rmdir(&nop_mnt_idmap, backing_inode, backing_path.dentry, NULL);
 	inode_unlock(backing_inode);
 
 	dput(backing_parent_dentry);
@@ -1648,6 +1683,10 @@ static int fuse_rename_backing_common(
 	target_inode = d_inode(newent);
 
 	trap = lock_rename(old_backing_dir_dentry, new_backing_dir_dentry);
+	if (IS_ERR(trap)) {
+		err = PTR_ERR(trap);
+		goto put_parents;
+	}
 	if (trap == old_backing_dentry) {
 		err = -EINVAL;
 		goto put_parents;
@@ -1657,11 +1696,10 @@ static int fuse_rename_backing_common(
 		goto put_parents;
 	}
 	rd = (struct renamedata) {
-		.old_mnt_idmap = &nop_mnt_idmap,
-		.old_dir = d_inode(old_backing_dir_dentry),
+		.mnt_idmap = &nop_mnt_idmap,
+		.old_parent = old_backing_dir_dentry,
 		.old_dentry = old_backing_dentry,
-		.new_mnt_idmap = &nop_mnt_idmap,
-		.new_dir = d_inode(new_backing_dir_dentry),
+		.new_parent = new_backing_dir_dentry,
 		.new_dentry = new_backing_dentry,
 		.flags = flags,
 	};
@@ -1990,10 +2028,7 @@ int fuse_getattr_backing(struct fuse_bpf_args *fa,
 	if (!stat)
 		stat = &tmp;
 
-	if (flags & AT_GETATTR_NOSEC)
-		err = vfs_getattr_nosec(backing_path, stat, request_mask, flags);
-	else
-		err = vfs_getattr(backing_path, stat, request_mask, flags);
+	err = vfs_getattr(backing_path, stat, request_mask, flags);
 
 	if (!err)
 		fuse_stat_to_attr(get_fuse_conn(entry->d_inode),
@@ -2271,7 +2306,8 @@ int fuse_symlink_backing(
 		return -EBADF;
 
 	inode_lock_nested(backing_inode, I_MUTEX_PARENT);
-	err = vfs_symlink(&nop_mnt_idmap, backing_inode, backing_path.dentry, link);
+	err = vfs_symlink(&nop_mnt_idmap, backing_inode, backing_path.dentry, link,
+			  NULL);
 	inode_unlock(backing_inode);
 	if (err)
 		goto out;

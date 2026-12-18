@@ -3074,11 +3074,11 @@ include/linux/freezer.h
 include/linux/fs.h
 include/linux/fs_api.h
 include/linux/fs_context.h
+include/linux/fs_dirent.h
 include/linux/fs_parser.h
 include/linux/fs_pin.h
 include/linux/fs_stack.h
 include/linux/fs_struct.h
-include/linux/fs_types.h
 include/linux/fscrypt.h
 include/linux/fsl/mc.h
 include/linux/fsnotify.h

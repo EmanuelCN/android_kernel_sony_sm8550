@@ -392,16 +392,20 @@ static const struct file_operations timerfd_fops = {
 	.unlocked_ioctl	= timerfd_ioctl,
 };
 
-static int timerfd_fget(int fd, struct fd *p)
+static int timerfd_fget(int fd, struct fd *p, struct file **filep)
 {
 	struct fd f = fdget(fd);
+	struct file *file;
+
 	if (!f.file)
 		return -EBADF;
-	if (f.file->f_op != &timerfd_fops) {
+	file = verify_file(f.file, &timerfd_fops);
+	if (!file) {
 		fdput(f);
 		return -EINVAL;
 	}
 	*p = f;
+	*filep = file;
 	return 0;
 }
 
@@ -462,16 +466,17 @@ static int do_timerfd_settime(int ufd, int flags,
 {
 	struct fd f;
 	struct timerfd_ctx *ctx;
+	struct file *file;
 	int ret;
 
 	if ((flags & ~TFD_SETTIME_FLAGS) ||
 		 !itimerspec64_valid(new))
 		return -EINVAL;
 
-	ret = timerfd_fget(ufd, &f);
+	ret = timerfd_fget(ufd, &f, &file);
 	if (ret)
 		return ret;
-	ctx = f.file->private_data;
+	ctx = file->private_data;
 
 	if (isalarm(ctx) && !capable(CAP_WAKE_ALARM)) {
 		fdput(f);
@@ -532,10 +537,11 @@ static int do_timerfd_gettime(int ufd, struct itimerspec64 *t)
 {
 	struct fd f;
 	struct timerfd_ctx *ctx;
-	int ret = timerfd_fget(ufd, &f);
+	struct file *file;
+	int ret = timerfd_fget(ufd, &f, &file);
 	if (ret)
 		return ret;
-	ctx = f.file->private_data;
+	ctx = file->private_data;
 
 	spin_lock_irq(&ctx->wqh.lock);
 	if (ctx->expired && ctx->tintv) {

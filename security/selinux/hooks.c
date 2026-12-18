@@ -1738,7 +1738,7 @@ static int __file_has_perm(const struct cred *cred, const struct file *file,
 			return -EIO;
 
 		bfsec = selinux_backing_file(file);
-		path = &file->f_path;
+		path = backing_file_user_path(file);
 		tsid_fd = bfsec->uf_sid;
 		inode = d_inode(path->dentry);
 
@@ -2903,7 +2903,7 @@ static int selinux_dentry_init_security(struct dentry *dentry, int mode,
 }
 
 static int selinux_dentry_create_files_as(struct dentry *dentry, int mode,
-					  struct qstr *name,
+					  const struct qstr *name,
 					  const struct cred *old,
 					  struct cred *new)
 {
@@ -3802,7 +3802,7 @@ static int __file_map_prot_check(const struct cred *cred,
 
 	if (file) {
 		if (bf_user_file)
-			inode = d_inode(file->f_path.dentry);
+			inode = d_inode(backing_file_user_path(file)->dentry);
 		else
 			inode = file_inode(file);
 	}
@@ -4048,7 +4048,7 @@ static int selinux_file_send_sigiotask(struct task_struct *tsk,
 	struct file_security_struct *fsec;
 
 	/* struct fown_struct is never outside the context of a struct file */
-	file = container_of(fown, struct file, f_owner);
+	file = fown->file;
 
 	fsec = selinux_file(file);
 

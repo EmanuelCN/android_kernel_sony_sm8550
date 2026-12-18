@@ -135,7 +135,8 @@ static int afs_mntpt_set_params(struct fs_context *fc, struct dentry *mntpt)
 		buf = kmap(page);
 		ret = -EINVAL;
 		if (buf[size - 1] == '.')
-			ret = vfs_parse_fs_string(fc, "source", buf, size - 1);
+			ret = vfs_parse_fs_qstr(fc, "source",
+						&QSTR_LEN(buf, size - 1));
 		kunmap(page);
 		put_page(page);
 		if (ret < 0)
@@ -188,7 +189,6 @@ struct vfsmount *afs_d_automount(struct path *path)
 	if (IS_ERR(newmnt))
 		return newmnt;
 
-	mntget(newmnt); /* prevent immediate expiration */
 	mnt_set_expiry(newmnt, &afs_vfsmounts);
 	queue_delayed_work(afs_wq, &afs_mntpt_expiry_timer,
 			   afs_mntpt_expiry_timeout * HZ);

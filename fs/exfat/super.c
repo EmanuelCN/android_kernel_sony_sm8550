@@ -182,10 +182,10 @@ int exfat_force_shutdown(struct super_block *sb, u32 flags)
 	switch (flags) {
 	case EXFAT_GOING_DOWN_DEFAULT:
 	case EXFAT_GOING_DOWN_FULLSYNC:
-		ret = freeze_bdev(sb->s_bdev);
+		ret = bdev_freeze(sb->s_bdev);
 		if (ret)
 			return ret;
-		thaw_bdev(sb->s_bdev);
+		bdev_thaw(sb->s_bdev);
 		set_bit(EXFAT_FLAGS_SHUTDOWN, &sbi->s_exfat_flags);
 		break;
 	case EXFAT_GOING_DOWN_NOSYNC:
@@ -710,9 +710,9 @@ static int exfat_fill_super(struct super_block *sb, struct fs_context *fc)
 	}
 
 	if (sbi->options.utf8)
-		sb->s_d_op = &exfat_utf8_dentry_ops;
+		set_default_d_op(sb, &exfat_utf8_dentry_ops);
 	else
-		sb->s_d_op = &exfat_dentry_ops;
+		set_default_d_op(sb, &exfat_dentry_ops);
 
 	root_inode = new_inode(sb);
 	if (!root_inode) {

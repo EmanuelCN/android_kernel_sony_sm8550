@@ -89,7 +89,7 @@ ssize_t fuse_passthrough_read_iter(struct kiocb *iocb_fuse,
 	if (!iov_iter_count(iter))
 		return 0;
 
-	old_cred = override_creds(ff->passthrough.cred);
+	old_cred = override_creds(get_new_cred(ff->passthrough.cred));
 	if (is_sync_kiocb(iocb_fuse)) {
 		ret = vfs_iter_read(passthrough_filp, iter, &iocb_fuse->ki_pos,
 				    iocb_to_rw_flags(iocb_fuse->ki_flags,
@@ -106,12 +106,12 @@ ssize_t fuse_passthrough_read_iter(struct kiocb *iocb_fuse,
 		aio_req->iocb_fuse = iocb_fuse;
 		kiocb_clone(&aio_req->iocb, iocb_fuse, passthrough_filp);
 		aio_req->iocb.ki_complete = fuse_aio_rw_complete;
-		ret = call_read_iter(passthrough_filp, &aio_req->iocb, iter);
+		ret = passthrough_filp->f_op->read_iter(&aio_req->iocb, iter);
 		if (ret != -EIOCBQUEUED)
 			fuse_aio_cleanup_handler(aio_req);
 	}
 out:
-	revert_creds(old_cred);
+	put_cred(revert_creds(old_cred));
 	fuse_file_accessed(fuse_filp, passthrough_filp);
 
 	return ret;
@@ -135,13 +135,11 @@ ssize_t fuse_passthrough_write_iter(struct kiocb *iocb_fuse,
 
 	fuse_copyattr(fuse_filp, passthrough_filp);
 
-	old_cred = override_creds(ff->passthrough.cred);
+	old_cred = override_creds(get_new_cred(ff->passthrough.cred));
 	if (is_sync_kiocb(iocb_fuse)) {
-		file_start_write(passthrough_filp);
 		ret = vfs_iter_write(passthrough_filp, iter, &iocb_fuse->ki_pos,
 				     iocb_to_rw_flags(iocb_fuse->ki_flags,
 						      PASSTHROUGH_IOCB_MASK));
-		file_end_write(passthrough_filp);
 		if (ret > 0)
 			fuse_copyattr(fuse_filp, passthrough_filp);
 	} else {
@@ -159,12 +157,12 @@ ssize_t fuse_passthrough_write_iter(struct kiocb *iocb_fuse,
 		aio_req->iocb_fuse = iocb_fuse;
 		kiocb_clone(&aio_req->iocb, iocb_fuse, passthrough_filp);
 		aio_req->iocb.ki_complete = fuse_aio_rw_complete;
-		ret = call_write_iter(passthrough_filp, &aio_req->iocb, iter);
+		ret = passthrough_filp->f_op->write_iter(&aio_req->iocb, iter);
 		if (ret != -EIOCBQUEUED)
 			fuse_aio_cleanup_handler(aio_req);
 	}
 out:
-	revert_creds(old_cred);
+	put_cred(revert_creds(old_cred));
 	inode_unlock(fuse_inode);
 
 	return ret;
@@ -182,10 +180,10 @@ ssize_t fuse_passthrough_splice_read(struct file *in, loff_t *ppos,
 	pr_debug("%s: backing_file=0x%p, pos=%lld, len=%zu, flags=0x%x\n", __func__,
 		 backing_file, ppos ? *ppos : 0, len, flags);
 
-	old_cred = override_creds(ff->passthrough.cred);
+	old_cred = override_creds(get_new_cred(ff->passthrough.cred));
 	fuse_file_accessed(in, backing_file);
 	ret = vfs_splice_read(backing_file, ppos, pipe, len, flags);
-	revert_creds(old_cred);
+	put_cred(revert_creds(old_cred));
 
 	return ret;
 }
@@ -203,12 +201,12 @@ ssize_t fuse_passthrough_splice_write(struct pipe_inode_info *pipe,
 		 backing_file, ppos ? *ppos : 0, len, flags);
 
 	inode_lock(inode);
-	old_cred = override_creds(ff->passthrough.cred);
+	old_cred = override_creds(get_new_cred(ff->passthrough.cred));
 	file_start_write(backing_file);
 	ret = iter_file_splice_write(pipe, backing_file, ppos, len, flags);
 	file_end_write(backing_file);
 	fuse_invalidate_attr_mask(inode, FUSE_STATX_MODSIZE);
-	revert_creds(old_cred);
+	put_cred(revert_creds(old_cred));
 	if (ret > 0)
 		fuse_copyattr(out, backing_file);
 	inode_unlock(inode);
@@ -231,9 +229,9 @@ ssize_t fuse_passthrough_mmap(struct file *file, struct vm_area_struct *vma)
 
 	vma->vm_file = get_file(passthrough_filp);
 
-	old_cred = override_creds(ff->passthrough.cred);
+	old_cred = override_creds(get_new_cred(ff->passthrough.cred));
 	ret = vfs_mmap(vma->vm_file, vma);
-	revert_creds(old_cred);
+	put_cred(revert_creds(old_cred));
 
 	if (ret)
 		fput(passthrough_filp);
@@ -251,9 +249,9 @@ int fuse_passthrough_fadvise(struct fuse_file *ff, loff_t offset, loff_t len, in
 	const struct cred *old_cred;
 	int ret;
 
-	old_cred = override_creds(ff->passthrough.cred);
+	old_cred = override_creds(get_new_cred(ff->passthrough.cred));
 	ret = vfs_fadvise(backing_file, offset, len, advice);
-	revert_creds(old_cred);
+	put_cred(revert_creds(old_cred));
 
 	return ret;
 }

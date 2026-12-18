@@ -715,7 +715,7 @@ static void ivpu_bo_print_info(struct ivpu_bo *bo, struct drm_printer *p)
 	unsigned long dma_refcount = 0;
 
 	if (bo->base.dma_buf && bo->base.dma_buf->file)
-		dma_refcount = atomic_long_read(&bo->base.dma_buf->file->f_count);
+		dma_refcount = file_ref_read(&bo->base.dma_buf->file->f_ref);
 
 	drm_printf(p, "%5u %6d %16llx %10lu %10u %12lu %14s\n",
 		   bo->ctx->id, bo->handle, bo->vpu_addr, bo->base.size,

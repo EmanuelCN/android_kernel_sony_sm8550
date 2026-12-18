@@ -267,10 +267,13 @@ static struct page *f2fs_read_merkle_tree_page(struct inode *inode,
 	if (!page || !PageUptodate(page)) {
 		DEFINE_READAHEAD(ractl, NULL, NULL, inode->i_mapping, index);
 
-		if (page)
+		if (page) {
 			put_page(page);
-		else if (num_ra_pages > 1)
+		} else if (num_ra_pages > 1) {
+			filemap_invalidate_lock_shared(inode->i_mapping);
 			page_cache_ra_unbounded(&ractl, num_ra_pages, 0);
+			filemap_invalidate_unlock_shared(inode->i_mapping);
+		}
 		page = read_mapping_page(inode->i_mapping, index, NULL);
 	}
 	return page;
