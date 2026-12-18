@@ -10,6 +10,7 @@
  *  Modified: 2004, Oct     Szabolcs Gyurko
  */
 
+#include <linux/bitmap.h>
 #include <linux/ctype.h>
 #include <linux/device.h>
 #include <linux/power_supply.h>
@@ -469,8 +470,7 @@ int power_supply_uevent(const struct device *dev, struct kobj_uevent_env *env)
 	const struct power_supply *psy = dev_get_drvdata(dev);
 	const enum power_supply_property *battery_props =
 		power_supply_battery_info_properties;
-	unsigned long psy_drv_properties[POWER_SUPPLY_ATTR_CNT /
-					 sizeof(unsigned long) + 1] = {0};
+	DECLARE_BITMAP(psy_drv_properties, POWER_SUPPLY_ATTR_CNT);
 	int ret = 0, j;
 	char *prop_buf;
 
@@ -499,12 +499,18 @@ int power_supply_uevent(const struct device *dev, struct kobj_uevent_env *env)
 		goto out;
 
 	for (j = 0; j < psy->desc->num_properties; j++) {
-		set_bit(psy->desc->properties[j], psy_drv_properties);
 		ret = add_prop_uevent(dev, env, psy->desc->properties[j],
 				      prop_buf);
 		if (ret)
 			goto out;
 	}
+
+	if (!psy->battery_info)
+		goto out;
+
+	bitmap_zero(psy_drv_properties, POWER_SUPPLY_ATTR_CNT);
+	for (j = 0; j < psy->desc->num_properties; j++)
+		__set_bit(psy->desc->properties[j], psy_drv_properties);
 
 	for (j = 0; j < power_supply_battery_info_properties_size; j++) {
 		if (test_bit(battery_props[j], psy_drv_properties))
