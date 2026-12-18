@@ -133,9 +133,6 @@ enum mon_type {
 	NUM_MON_TYPES
 };
 
-#define SAMPLING_VOTER	(num_possible_cpus())
-#define NUM_FP_VOTERS	(SAMPLING_VOTER + 1)
-
 enum memlat_type {
 	MEMLAT_DEV,
 	MEMLAT_GRP,
@@ -233,7 +230,6 @@ struct memlat_group {
 	u32				adaptive_level_1;
 	bool				fp_voting_enabled;
 	u32				fp_freq;
-	u32				*fp_votes;
 	u32				grp_ev_ids[NUM_GRP_EVS];
 	u32				hw_min_freq;
 	u32				hw_max_freq;
@@ -259,7 +255,6 @@ struct memlat_dev_data {
 	struct memlat_group		*groups[MAX_MEMLAT_GRPS];
 	int				num_grps;
 	int				num_inited_grps;
-	spinlock_t			fp_agg_lock;
 	spinlock_t			fp_commit_lock;
 	bool				fp_enabled;
 	u32				sampling_mons;
@@ -1141,65 +1136,38 @@ static void calculate_mon_sampling_freq(struct memlat_mon *mon)
 	mon->cur_freq = max_memfreq;
 }
 
-/*
- * updates fast path votes for "cpu" (i.e. fp_votes index)
- * fp_freqs array length MAX_MEMLAT_GRPS (i.e. one freq per grp)
- */
-static void update_memlat_fp_vote(int cpu, u32 *fp_freqs)
+/* The sampling worker already computes the maximum across monitors. */
+static void update_memlat_fp_vote(const u32 *max_freqs)
 {
 	struct dcvs_freq voted_freqs[MAX_MEMLAT_GRPS];
-	u32 max_freqs[MAX_MEMLAT_GRPS] = { 0 };
-	int grp, i, ret;
-	unsigned long flags;
 	struct memlat_group *memlat_grp;
+	unsigned long flags;
 	u32 commit_mask = 0;
+	int grp, ret;
 
-	if (!memlat_data->fp_enabled || cpu > NUM_FP_VOTERS)
+	if (!memlat_data->fp_enabled)
 		return;
 
-	local_irq_save(flags);
-	spin_lock(&memlat_data->fp_agg_lock);
+	spin_lock_irqsave(&memlat_data->fp_commit_lock, flags);
 	for (grp = 0; grp < MAX_MEMLAT_GRPS; grp++) {
 		memlat_grp = memlat_data->groups[grp];
-		if (!memlat_grp || !memlat_grp->fp_voting_enabled)
+		if (!memlat_grp || !memlat_grp->fp_voting_enabled ||
+		    memlat_grp->fp_freq == max_freqs[grp])
 			continue;
-		memlat_grp->fp_votes[cpu] = fp_freqs[grp];
 
-		/* aggregate across all "cpus" */
-		for (i = 0; i < NUM_FP_VOTERS; i++)
-			max_freqs[grp] = max(memlat_grp->fp_votes[i],
-							max_freqs[grp]);
-		if (max_freqs[grp] != memlat_grp->fp_freq)
-			commit_mask |= BIT(grp);
-	}
-
-	if (!commit_mask) {
-		spin_unlock(&memlat_data->fp_agg_lock);
-		local_irq_restore(flags);
-		return;
-	}
-
-	spin_lock_nested(&memlat_data->fp_commit_lock, SINGLE_DEPTH_NESTING);
-	for (grp = 0; grp < MAX_MEMLAT_GRPS; grp++) {
-		if (!(commit_mask & BIT(grp)))
-			continue;
-		memlat_grp = memlat_data->groups[grp];
 		memlat_grp->fp_freq = max_freqs[grp];
-	}
-	spin_unlock(&memlat_data->fp_agg_lock);
-
-	for (grp = 0; grp < MAX_MEMLAT_GRPS; grp++) {
-		if (!(commit_mask & BIT(grp)))
-			continue;
 		voted_freqs[grp].ib = max_freqs[grp];
 		voted_freqs[grp].hw_type = grp;
+		commit_mask |= BIT(grp);
 	}
-	ret = qcom_dcvs_update_votes(FP_NAME, voted_freqs, commit_mask,
-							DCVS_FAST_PATH);
-	if (ret < 0)
-		pr_err("error updating qcom dcvs fp: %d\n", ret);
-	spin_unlock(&memlat_data->fp_commit_lock);
-	local_irq_restore(flags);
+
+	if (commit_mask) {
+		ret = qcom_dcvs_update_votes(FP_NAME, voted_freqs, commit_mask,
+					     DCVS_FAST_PATH);
+		if (ret < 0)
+			pr_err("error updating qcom dcvs fp: %d\n", ret);
+	}
+	spin_unlock_irqrestore(&memlat_data->fp_commit_lock, flags);
 }
 
 /* sampling path update work */
@@ -1232,7 +1200,7 @@ static void memlat_update_work(struct work_struct *work)
 			apply_adaptive_freq(memlat_grp, &max_freqs[grp]);
 	}
 
-	update_memlat_fp_vote(SAMPLING_VOTER, max_freqs);
+	update_memlat_fp_vote(max_freqs);
 
 	for (grp = 0; grp < MAX_MEMLAT_GRPS; grp++) {
 		memlat_grp = memlat_data->groups[grp];
@@ -2042,12 +2010,8 @@ static int memlat_grp_probe(struct platform_device *pdev)
 		return -ENODEV;
 	}
 	if (memlat_grp->sampling_path_type == DCVS_FAST_PATH ||
-			memlat_grp->threadlat_path_type == DCVS_FAST_PATH) {
+			memlat_grp->threadlat_path_type == DCVS_FAST_PATH)
 		memlat_grp->fp_voting_enabled = true;
-		memlat_grp->fp_votes = devm_kzalloc(dev, NUM_FP_VOTERS *
-						sizeof(*memlat_grp->fp_votes),
-						GFP_KERNEL);
-	}
 
 	num_mons = of_get_available_child_count(dev->of_node);
 	if (!num_mons) {
@@ -2108,7 +2072,6 @@ static int memlat_grp_probe(struct platform_device *pdev)
 	memlat_data->num_inited_grps++;
 	memlat_data->groups[hw_type] = memlat_grp;
 	if (!memlat_data->fp_enabled && should_enable_memlat_fp()) {
-		spin_lock_init(&memlat_data->fp_agg_lock);
 		spin_lock_init(&memlat_data->fp_commit_lock);
 		memlat_data->fp_enabled = true;
 	}
