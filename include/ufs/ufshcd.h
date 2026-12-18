@@ -454,6 +454,7 @@ struct ufs_clk_gating {
  * @is_initialized: Indicates whether clock scaling is initialized or not
  * @is_busy_started: tracks if busy period has started or not
  * @is_suspended: tracks if devfreq is suspended or not
+ * @pending_suspends: suspend workers yet to check active requests under host_lock
  * @suspend_on_no_request: Flag to suspend clk scaling when there is no request
  */
 struct ufs_clk_scaling {
@@ -475,6 +476,7 @@ struct ufs_clk_scaling {
 	/* using hole here would not alter the overall size of the structure. */
 #ifndef __GENKSYMS__
 	bool suspend_on_no_request;
+	u8 pending_suspends;
 #endif
 
 	ANDROID_KABI_RESERVE(1);

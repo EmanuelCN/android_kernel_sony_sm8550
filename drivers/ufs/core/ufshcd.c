@@ -1409,6 +1409,7 @@ static void ufshcd_clk_scaling_suspend_work(struct work_struct *work)
 	unsigned long irq_flags;
 
 	spin_lock_irqsave(hba->host->host_lock, irq_flags);
+	hba->clk_scaling.pending_suspends--;
 	if (hba->clk_scaling.active_reqs || hba->clk_scaling.is_suspended) {
 		spin_unlock_irqrestore(hba->host->host_lock, irq_flags);
 		return;
@@ -1495,9 +1496,13 @@ static int ufshcd_devfreq_target(struct device *dev,
 
 out:
 	if (sched_clk_scaling_suspend_work &&
-			(!scale_up || hba->clk_scaling.suspend_on_no_request))
-		queue_work(hba->clk_scaling.workq,
-			   &hba->clk_scaling.suspend_work);
+	    (!scale_up || hba->clk_scaling.suspend_on_no_request)) {
+		spin_lock_irqsave(hba->host->host_lock, irq_flags);
+		/* A dispatched worker can be queued again before taking host_lock. */
+		if (queue_work(hba->clk_scaling.workq, &hba->clk_scaling.suspend_work))
+			hba->clk_scaling.pending_suspends++;
+		spin_unlock_irqrestore(hba->host->host_lock, irq_flags);
+	}
 
 	return ret;
 }
@@ -1615,11 +1620,14 @@ static void ufshcd_suspend_clkscaling(struct ufs_hba *hba)
 {
 	unsigned long flags;
 	bool suspend = false;
+	bool cancelled;
 
-	cancel_work_sync(&hba->clk_scaling.suspend_work);
+	cancelled = cancel_work_sync(&hba->clk_scaling.suspend_work);
 	cancel_work_sync(&hba->clk_scaling.resume_work);
 
 	spin_lock_irqsave(hba->host->host_lock, flags);
+	if (cancelled)
+		hba->clk_scaling.pending_suspends--;
 	if (!hba->clk_scaling.is_suspended) {
 		suspend = true;
 		hba->clk_scaling.is_suspended = true;
@@ -2112,7 +2120,9 @@ static void ufshcd_clk_scaling_start_busy(struct ufs_hba *hba)
 		return;
 	}
 
-	if (queue_resume_work)
+	/* A short request may finish before a queued suspend checks active_reqs. */
+	if (queue_resume_work &&
+	    (hba->clk_scaling.is_suspended || hba->clk_scaling.pending_suspends))
 		queue_work(hba->clk_scaling.workq,
 			   &hba->clk_scaling.resume_work);
 
