@@ -623,7 +623,7 @@ static void ucsi_qti_state_cb(void *priv, enum pmic_glink_state state)
 		break;
 	case PMIC_GLINK_STATE_UP:
 		cancel_work_sync(&udev->unregister_work);
-		schedule_work(&udev->setup_work);
+		queue_work(system_power_efficient_wq, &udev->setup_work);
 		break;
 	default:
 		break;
