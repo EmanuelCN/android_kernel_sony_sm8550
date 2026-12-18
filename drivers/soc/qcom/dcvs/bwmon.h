@@ -156,6 +156,7 @@ struct hwmon_node {
 	ktime_t			hist_max_ts;
 	bool			sampled;
 	bool			mon_started;
+	bool			second_vote_valid;
 	struct list_head	list;
 	struct bw_hwmon		*hw;
 	struct kobject		kobj;

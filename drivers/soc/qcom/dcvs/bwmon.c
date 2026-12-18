@@ -259,6 +259,7 @@ static ssize_t store_second_vote_limit(struct kobject *kobj,
 	node->cur_freqs[1].ib = val;
 	ret = qcom_dcvs_update_votes(dev_name(hw->dev), node->cur_freqs, 0x3,
 							hw->dcvs_path);
+	node->second_vote_valid = !ret;
 	if (ret < 0)
 		dev_err(hw->dev, "second vote update failed: %d\n", ret);
 unlock_out:
@@ -828,6 +829,29 @@ static bool bwmon_update_cur_freq(struct hwmon_node *node)
 	return ret;
 }
 
+/* Called with update_lock held. DCVS retains the last vote per client. */
+static int bwmon_update_votes(struct hwmon_node *node)
+{
+	struct bw_hwmon *hw = node->hw;
+	struct dcvs_freq prev = node->cur_freqs[1];
+	u32 mask = BIT(0);
+	int ret;
+
+	if (!bwmon_update_cur_freq(node))
+		return 0;
+
+	if (hw->second_vote_supported &&
+	    (prev.hw_type != DCVS_L3 || !node->second_vote_valid ||
+	     prev.ib != node->cur_freqs[1].ib || prev.ab != node->cur_freqs[1].ab))
+		mask |= BIT(1);
+
+	ret = qcom_dcvs_update_votes(dev_name(hw->dev), node->cur_freqs, mask,
+				     hw->dcvs_path);
+	node->second_vote_valid = !ret;
+
+	return ret;
+}
+
 static bool should_trigger_low_power_update(struct hwmon_node *node)
 {
 	struct bw_hwmon *hw = node->hw;
@@ -888,17 +912,13 @@ static void bwmon_jiffies_update_cb(void *unused, void *extra)
 
 static void bwmon_monitor_work(struct work_struct *work)
 {
-	int err = 0;
+	int err;
 	struct bw_hwmon *hw = container_of(work, struct bw_hwmon, work);
 	struct hwmon_node *node = hw->node;
 
 	/* governor update and commit */
 	mutex_lock(&node->update_lock);
-	if (bwmon_update_cur_freq(node))
-		err = qcom_dcvs_update_votes(dev_name(hw->dev),
-					node->cur_freqs,
-					1 + (hw->second_vote_supported << 1),
-					hw->dcvs_path);
+	err = bwmon_update_votes(node);
 	if (err < 0)
 		dev_err(hw->dev, "bwmon monitor update failed: %d\n", err);
 	mutex_unlock(&node->update_lock);
@@ -919,7 +939,7 @@ static inline void bwmon_monitor_stop(struct bw_hwmon *hw)
 static int update_bw_hwmon(struct bw_hwmon *hw)
 {
 	struct hwmon_node *node = hw->node;
-	int ret = 0;
+	int ret;
 
 	mutex_lock(&node->mon_lock);
 	if (!node->mon_started) {
@@ -931,11 +951,7 @@ static int update_bw_hwmon(struct bw_hwmon *hw)
 
 	/* governor update and commit */
 	mutex_lock(&node->update_lock);
-	if (bwmon_update_cur_freq(node))
-		ret = qcom_dcvs_update_votes(dev_name(hw->dev),
-					node->cur_freqs,
-					1 + (hw->second_vote_supported << 1),
-					hw->dcvs_path);
+	ret = bwmon_update_votes(node);
 	if (ret < 0)
 		dev_err(hw->dev, "bwmon irq update failed: %d\n", ret);
 	mutex_unlock(&node->update_lock);
