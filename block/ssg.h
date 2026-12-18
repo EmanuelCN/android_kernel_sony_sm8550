@@ -38,6 +38,7 @@ struct ssg_request_info {
 	sector_t sector;
 	unsigned int data_size;
 	u8 io_class;
+	bool async_write;
 
 	struct blkcg_gq *blkg;
 };
